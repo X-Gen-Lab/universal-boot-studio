@@ -124,6 +124,8 @@ def test_project_switch_isolates_artifacts_station_and_intent(bench):
             catalog.create("主控 / Controller")
         window.activate_project(catalog, project)
         assert window.ws.artifacts() == [] and window.ws.jobs() == []
+        with pytest.raises(Rejected, match="PRIVATE_LOCATION"):
+            window.s.build("unused", catalog.root.root / "test.pem", None, 1)
         assert window.s.station is None and window.prechecked is None
         assert "主控 / Controller" in window.worklabel.text()
         window.languages.setCurrentIndex(window.languages.findData("zh"))
@@ -141,3 +143,26 @@ def test_project_switch_isolates_artifacts_station_and_intent(bench):
         window.close()
         window.deleteLater()
         app.processEvents()
+
+
+def test_firmware_inventory_filter_and_compare_dialog(bench, monkeypatch):
+    from PySide6.QtWidgets import QInputDialog
+
+    _, service = bench
+    app = QApplication.instance() or QApplication([])
+    window = Window(service.ws, service.station, "en")
+    page = window.firmware_page
+    try:
+        page.search.setText("POWER")
+        assert [row["name"] for row in page.table.records.rows] == ["power.ufi"]
+        page.search.setText(page.table.chosen()["digest"][:18].upper())
+        assert page.table.chosen()["name"] == "power.ufi"
+        monkeypatch.setattr(QInputDialog, "getItem", lambda parent, title, prompt, labels, *rest: (labels[0], True))
+        page.compare.click()
+        wait(app, window)
+        assert "component_id" in window.detail_value["changed_fields"]
+        page.search.setText("missing")
+        assert not page.compare.isEnabled()
+    finally:
+        window.close()
+        window.deleteLater()

@@ -41,7 +41,7 @@ class Projects:
         directory = self.root.meta / "projects" / project_id
         if directory.resolve() != directory:
             raise Rejected("PROJECT_VERSION")
-        return Workspace(directory)
+        return Workspace(directory, catalog_root=self.root.root)
 
     def last(self):
         return self.root.setting("active_project", self.DEFAULT)

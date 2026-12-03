@@ -53,8 +53,8 @@ export UFF_NATIVE_TEST_BINARY="$PWD/../universal-boot/build-native/ports/native/
 QT_QPA_PLATFORM=offscreen python -m pytest -q tests
 ```
 
-设置 `UFF_NATIVE_TEST_BINARY` 后可执行全部 24 项工作台验收测试。未配置参考设备时，依赖它的用例会跳过。
-Set `UFF_NATIVE_TEST_BINARY` to execute all 24 tests. Native-dependent tests skip when the binary is unavailable.
+设置 `UFF_NATIVE_TEST_BINARY` 后可执行全部 27 项工作台验收测试。未配置参考设备时，依赖它的用例会跳过。
+Set `UFF_NATIVE_TEST_BINARY` to execute all 27 tests. Native-dependent tests skip when the binary is unavailable.
 
 [0.1.0 中英文架构、阶段验收与已知边界 / Bilingual architecture and qualification](docs/architecture.html)（下载后用浏览器打开 / Download and open locally.）
 
@@ -75,3 +75,7 @@ The board and history pages own their views and actions. A Qt task controller ru
 工作空间菜单支持新建和切换项目。默认项目直接读取已有工作空间。每个新增项目使用独立的制品库、任务历史和报告目录。切换后需要重新载入工位并执行预检。
 
 Create and switch projects in the Workspace menu. The default project opens the existing store in place. New projects have independent artifacts, jobs and reports. Load the station and run preflight again after switching projects.
+
+固件制品页可以按文件名或摘要查找镜像，比较两个 UFI1 的版本、清单字段、负载摘要、不同字节数和首个差异偏移。
+
+Filter firmware by name or SHA-256. Compare the version, manifest fields, payload digest, differing byte count and first payload difference of two images.

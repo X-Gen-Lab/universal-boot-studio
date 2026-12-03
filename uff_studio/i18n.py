@@ -1,6 +1,14 @@
 """Stable machine codes stay in reports. Human-facing strings switch live."""
 
 ROWS = """
+search_firmware|按文件名或 SHA-256 筛选|Filter by filename or SHA-256
+compare_images|比较镜像…|Compare images…
+compare_with|与以下镜像比较|Compare with
+left_image|所选镜像|Selected image
+right_image|比较镜像|Comparison image
+changed_fields|已变化的清单字段|Changed manifest fields
+different_payload_bytes|负载差异字节数|Different payload bytes
+first_payload_difference|负载首个差异偏移|First differing payload offset
 project|项目|Project
 project_default|默认项目|Default project
 new_project|新建项目…|New project…
@@ -223,7 +231,6 @@ hardware_revision|硬件修订|Hardware revision
 boot_version|Boot 版本|Boot version
 hardware_min|最低硬件修订|Minimum hardware revision
 hardware_max|最高硬件修订|Maximum hardware revision
-key_id|密钥 ID|Key ID
 security_counter|安全计数器|Security counter
 link_address|链接地址|Link address
 envelope_size|封套大小|Envelope size

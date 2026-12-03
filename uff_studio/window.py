@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
 from uff_host.api import DeviceError, Endpoint, Rejected, Station, query, resource_lock
 from .pages.boards import BoardsPage
 from .pages.history import HistoryPage
+from .pages.firmware import FirmwarePage
 from .runtime.task_controller import TaskController
 from .i18n import CAT, tr
 from .projects import Projects
@@ -265,15 +266,10 @@ class Window(QMainWindow):
         self.recent.clicked.connect(lambda _: self.details(json.loads(self.recent.chosen()["plan"])))
 
     def make_firmware(self, l):
-        self.row(l, self.button("build", self.build_dialog, True), self.button("import", self.import_dialog))
-        self.artifacts = Table(["name", "kind", "size", "digest"], self.t)
-        l.addWidget(self.artifacts, 1)
-        self.row(
-            l,
-            self.button("inspect", lambda: self.artifact_view(False)),
-            self.button("verify", lambda: self.artifact_view(True)),
-            self.button("export", self.export_artifact),
-        )
+        self.firmware_page = FirmwarePage(self.t, self.textbind, self.button, lambda: self.s, self.launch,
+                                          self.build_dialog, self.import_dialog, self.artifact_view,
+                                          self.export_artifact)
+        l.addWidget(self.firmware_page)
 
     def make_release_page(self, l):
         l.addWidget(self.label("fleet_note", "muted"))
@@ -506,7 +502,7 @@ class Window(QMainWindow):
         self.recent.replace(jobs[:8])
         self.history_page.table.replace(jobs)
         self.library.replace(arts[:8])
-        self.artifacts.replace([a for a in arts if a["kind"] == "ufi"])
+        self.firmware_page.set_images(arts)
         self.releases.replace([a for a in arts if a["kind"] == "ufr"])
         self.endpoints.replace([dict(target=n, kind=e.kind, address=e.address) for n, e in endpoints.items()])
         self.combo(self.target, [(n, n) for n in endpoints])
@@ -610,7 +606,7 @@ class Window(QMainWindow):
                 self.error(exc)
 
     def artifact_view(self, auth):
-        row = self.selected(self.artifacts)
+        row = self.selected(self.firmware_page.table)
         if row:
             pub = None
             if auth:
@@ -620,7 +616,7 @@ class Window(QMainWindow):
             self.launch(lambda _: self.s.inspect(row["digest"], "ufi", pub))
 
     def export_artifact(self):
-        row = self.selected(self.artifacts)
+        row = self.selected(self.firmware_page.table)
         if row:
             dest, _ = QFileDialog.getSaveFileName(self, self.t("export"), row["name"], "*.ufi")
             if dest:
