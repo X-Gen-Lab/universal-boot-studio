@@ -1,0 +1,7 @@
+{
+  "instance": "bench-01",
+  "policy": "policy.json",
+  "endpoints": {
+    "main": {"kind": "serial", "address": "/dev/ttyACM0", "options": {"baud": 115200}}
+  }
+}

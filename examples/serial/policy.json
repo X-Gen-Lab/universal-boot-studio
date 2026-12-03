@@ -1,0 +1,10 @@
+{
+  "fleet": "controller",
+  "release_keys": {},
+  "targets": {
+    "main": {
+      "vendor_id": 1, "product_id": 1, "component_id": 1,
+      "keys": {"1": {"public": "provisioned.sec1", "revoked": false}}
+    }
+  }
+}

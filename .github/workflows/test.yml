@@ -1,0 +1,38 @@
+name: Studio qualification
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  studio:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+        python: ["3.11", "3.13"]
+    runs-on: ${{ matrix.os }}
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install --find-links ./vendor/wheels . pytest
+      - run: openssl version
+      - name: Check out the qualified Native reference
+        if: runner.os != 'Windows'
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: X-Gen-Lab/universal-boot
+          ref: 464a48da2f87d83e1519ff2682e92b666013a90d
+          path: dependencies/core
+      - name: Build the C Native device
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          git -C dependencies/core submodule update --init ext/bearssl || git -C dependencies/core -c submodule.ext/bearssl.url=https://github.com/merlokk/bearssl.git submodule update --init ext/bearssl
+          cmake -S dependencies/core -B build/native -DUFF_BUILD_NATIVE=ON
+          cmake --build build/native --target uff_native --parallel 4
+          echo "UFF_NATIVE_TEST_BINARY=$PWD/build/native/ports/native/uff_native" >> "$GITHUB_ENV"
+      - run: python -m pytest -q -ra tests

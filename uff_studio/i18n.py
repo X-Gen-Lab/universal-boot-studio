@@ -1,0 +1,249 @@
+"""Stable machine codes stay in reports. Human-facing strings switch live."""
+
+ROWS = """
+overview|工作空间概览|Workspace overview
+firmware|固件制品|Firmware artifacts
+release_page|整机发布|Fleet releases
+devices|设备与连接|Devices & connections
+upgrade|单设备升级|Device update
+boards|板卡与分区|Boards & partitions
+history|任务历史|Job history
+studio|固件工作台|Firmware workbench
+inspector|检查器|Inspector
+log|事件日志|Event log
+workspace|工作空间|Workspace
+station|工位|Station
+unconfigured|未配置工位|No station configured
+settings|设置|Settings
+light|浅色|Light
+dark|深色|Dark
+theme|主题|Theme
+language|语言|Language
+nav|导航|Navigation
+recent|最近任务|Recent jobs
+inventory|制品库|Artifact library
+targets|已注册目标|Registered targets
+pending|待处理任务|Open jobs
+images|已导入制品|Stored artifacts
+refresh|刷新|Refresh
+choose|选择文件…|Browse…
+import|导入制品…|Import artifact…
+build|新建签名镜像…|Build signed image…
+inspect|检查结构|Inspect structure
+verify|选择公钥并验签…|Verify with public key…
+export|导出所选制品…|Export artifact…
+name|名称|Name
+kind|类型|Type
+size|大小|Size
+digest|文件 SHA-256|File SHA-256
+added|导入时间|Imported
+created|创建时间|Created
+updated|更新时间|Updated
+state|任务状态|Job state
+target|目标板卡|Target
+job|任务 ID|Job ID
+detail|详细记录|Details
+empty|暂无记录|No entries
+select|请先选中一条记录。|Select an entry first.
+choose_station|载入工位配置…|Load station…
+register_hint|工位文件包含目标端点和产品信任策略。可在源码包的示例中找到配置格式。|A station file defines endpoints and product trust policy. See the example station in the source bundle.
+probe|查询身份、能力与状态|Query identity, capabilities & status
+serial_probe|查询串口|Probe serial port
+serial|串口 / USB CDC|Serial / USB CDC
+ports|刷新端口|Refresh ports
+baud|波特率|Baud rate
+address|端点|Endpoint
+image_pick|待升级镜像|Candidate image
+preflight|执行预检|Run preflight
+start|开始升级|Start update
+resume_action|核对并恢复|Reconcile and resume
+abort_action|中止设备事务|Abort transaction
+pause_action|暂停后续写入|Pause writes
+resume_job|待处理任务|Open job
+bind|我已核对工位、物理目标和现场维护授权。|I verified the station, physical target and maintenance authorization.
+direct_ack|我接受 Direct 从 BEGIN 起撤销旧应用启动资格。|I accept that Direct revokes the old application's boot eligibility at BEGIN.
+abort_warn|设备将中止当前事务。Direct 设备可能进入救援。|The device will abort the active transaction. Direct devices may enter recovery.
+yes|确认|Confirm
+no|返回|Back
+done|已完成|Done
+compose|编排发布包…|Compose release…
+fleet_name|策略中的整机产品名|Fleet product in policy
+sequence|发布序列号|Release sequence
+requires|依赖约束（JSON）|Dependencies (JSON)
+compression|压缩|Compression
+add_member|添加组件|Add component
+remove_member|移除组件|Remove component
+elapsed|事件时间（UTC）|Event time (UTC)
+search|筛选事件|Filter events
+received|已接收|Received
+committed|已持久化|Durably committed
+snapshot|最近一次设备观测|Last device observation
+no_snapshot|尚未查询设备|No device observation yet
+select_native|选择本地 Native 模拟器…|Select local Native simulator…
+file|输入文件|Input file
+signing|开发签名私钥|Development signing key
+public|验证公钥|Verification key
+version|固件版本|Firmware version
+vendor|厂商 ID|Vendor ID
+product|产品 ID|Product ID
+component|组件 ID|Component ID
+key_id|密钥 ID|Key ID
+counter|安全计数器|Security counter
+link|负载链接地址|Payload link address
+capacity|负载容量（字节）|Payload capacity (bytes)
+envelope|封套大小（字节）|Envelope size (bytes)
+hw_min|最低硬件修订|Minimum hardware revision
+hw_max|最高硬件修订|Maximum hardware revision
+min_boot|最低 Boot 版本|Minimum boot version
+image_params|镜像配置|Image parameters
+input_step|固件输入|Firmware input
+sign_step|开发签名|Development signing
+review|复核并打包|Review & build
+next|下一步|Next
+back|上一步|Back
+cancel|取消|Cancel
+finish|签名并入库|Sign and store
+sign_note|选择工作空间以外的开发私钥。生产签名由独立签名环境负责。|Select a development key outside the workspace. Production signing belongs in a dedicated signing environment.
+build_release|从发布清单构建…|Build from release spec…
+release_spec|发布描述 JSON|Release spec JSON
+release_key|发布密钥 ID|Release key ID
+release|发布包|Release package
+verify_release|验签并查看依赖顺序|Verify and inspect dependencies
+fleet_run|执行 / 恢复整机部署|Deploy / reconcile fleet
+fleet_ack|已确认整机实例、工位和现场互锁。|I verified the fleet instance, station and site interlock.
+fleet_note|整机部署先准备全部组件，再按签名依赖顺序激活。现场互锁由启动时登记的工位程序提供。|Fleet deployment prepares all components before activation in signed dependency order. The station registered at launch supplies the interlock.
+board_load|校验板卡配置…|Validate board profile…
+profile|参考板卡|Reference board
+layout|Flash 分区|Flash partitions
+partition|分区|Partition
+offset|相对偏移|Offset
+bytes|字节|Bytes
+report|导出任务报告…|Export job report…
+operation|操作|Operation
+status|设备状态|Device status
+ready_ui|就绪|Ready
+working|后台任务运行中|Worker active
+close_busy|后台操作仍在执行。下载可暂停，其他步骤请等待设备应答。|A task is active. Downloads can be paused. Other phases must await the device response.
+running|执行中|Running
+success|应用已确认|Application confirmed
+failed|设备报告失败|Device reported failure
+blocked|需处理|Blocked
+waiting|等待设备确认|Awaiting device confirmation
+waiting_device|等待重新连接|Awaiting reconnection
+aborted|设备已中止|Device aborted
+recovery|需救援|Recovery required
+rolled_back|设备已回滚|Device rolled back
+paused|传输已暂停|Transfer paused
+progress|下载进度|Download progress
+reboot_intent|已记录复位意图|Reset intent recorded
+error|操作未完成|Operation incomplete
+IO|无法访问文件或设备。请核对路径、驱动和端口占用。|Check the file path, device driver and endpoint ownership.
+INVALID|输入或设备应答未通过校验，请检查详细记录。|Input or device response failed validation. Review the details.
+DENIED|设备拒绝请求，请核对事务、维护授权和设备阶段。|The device rejected the request. Check transaction, maintenance authorization and device phase.
+STATION|请选择有效的工位配置。Native 端点还需要指定本地模拟器。|Select a valid station. Native endpoints also require a local simulator binary.
+TARGET|镜像身份与目标策略或设备不匹配。|Image identity does not match the policy or device.
+HARDWARE|硬件修订超出镜像支持范围。|Hardware revision is outside the image range.
+BOOT|设备 Boot 版本低于镜像要求。|Device boot version is below the image requirement.
+COUNTER|镜像安全计数器低于设备下限。|Image counter is below the device security floor.
+CAPACITY|固件超出允许容量或为空。|Firmware exceeds capacity or is empty.
+CONFLICT|事务或候选镜像已改变，请重新查询设备。|Transaction or candidate changed. Query the device again.
+BINDING|请重新核对物理设备与工位绑定。|Verify the physical device and station binding again.
+DIRECT|Direct 策略需要在开始前确认停机。|Acknowledge Direct downtime before starting.
+PENDING_JOB|请从历史任务恢复现有事务。|Resume the existing transaction from the job list.
+NO_JOB|请选择要恢复的任务。|Select an open job.
+FINISHED|该任务已结束。|This job has finished.
+ABORT_PHASE|当前设备阶段不允许中止。|Abort is unavailable in this device phase.
+CONFIRMATION|设备结果与目标镜像不一致，无法确认成功。|Device evidence differs from the requested image.
+BUSY|目标资源正被另一个任务使用。|Another task owns this endpoint.
+DIGEST|制品内容已改变，请检查制品库。|Artifact bytes changed. Inspect the artifact store.
+FORMAT|请选择 UFI1 或 UFR1 文件。|Select a UFI1 or UFR1 file.
+POLICY|发布包需要工位信任策略。|A station trust policy is required for releases.
+INTERLOCK|未登记现场互锁，或启动时未授权该执行器。|The site interlock is missing or was not registered at launch.
+PRIVATE_LOCATION|请使用工作空间以外的私钥。|Use a private key outside the workspace.
+ADDRESS_REQUIRED|HEX / ELF 需要显式负载链接地址。|HEX / ELF requires an explicit payload link address.
+ADDRESS_RANGE|固件段与声明的 Flash 地址范围不匹配。|Firmware segments do not match the declared flash range.
+OVERLAP|固件段存在重叠。|Firmware segments overlap.
+PUBLIC_KEY|公钥须为 65 字节 P-256 SEC1 点。|Use a 65-byte SEC1 P-256 public point.
+format_valid|结构已检查|Structure inspected
+signature_valid|签名与负载已验证|Signature and payload verified
+IDLE|空闲|Idle
+DOWNLOADING|下载中|Downloading
+READY|镜像就绪|Image ready
+INSTALLING|安装中|Installing
+TRIAL|试运行|Trial
+REVERTING|正在回滚|Reverting
+CONFIRMING|正在确认|Confirming
+RECOVERY|救援模式|Recovery
+phase|设备阶段|Device phase
+transaction|事务号|Transaction
+strategy|安装策略|Install strategy
+identity|设备身份|Device identity
+capabilities|设备能力|Capabilities
+verification|验证结果|Verification
+last_result|上次结果|Last result
+manifest_digest|清单摘要|Manifest digest
+payload_digest|负载摘要|Payload digest
+security_floor|安全下限|Security floor
+preserves_active_during_download|下载时保留旧应用|Preserves active image during download
+rollback|支持回滚|Rollback supported
+order|组件激活顺序|Activation order
+device_hint|设备状态以最后一次查询为准。|Device state reflects the last query.
+event|事件|Event
+details|技术详情|Technical details
+flow|打开工作流|Open workflow
+report_title|固件升级记录|Firmware update record
+journal|任务事件|Job events
+plan|事务意图|Transaction intent
+ready_check|预检通过|Preflight passed
+select_workspace|切换工作空间…|Switch workspace…
+fleet_checkpoint|整机日志检查点|Fleet journal checkpoint
+FLEET_HELD|整机事务持有维护互锁，请先恢复该整机发布。|A fleet transaction holds the interlock. Reconcile the fleet release first.
+OUTPUT_OVERLAP|输出路径与输入或制品库冲突。|Output overlaps an input or artifact store.
+frame|协议帧|Protocol frame
+True|是|Yes
+False|否|No
+None|未知|Unknown
+NONE|无|None
+CONFIRMED|已确认|Confirmed
+ABORTED|已中止|Aborted
+ROLLED_BACK|已回滚|Rolled back
+FAILED|失败|Failed
+vendor_id|厂商 ID|Vendor ID
+product_id|产品 ID|Product ID
+component_id|组件 ID|Component ID
+hardware_revision|硬件修订|Hardware revision
+boot_version|Boot 版本|Boot version
+hardware_min|最低硬件修订|Minimum hardware revision
+hardware_max|最高硬件修订|Maximum hardware revision
+key_id|密钥 ID|Key ID
+security_counter|安全计数器|Security counter
+link_address|链接地址|Link address
+envelope_size|封套大小|Envelope size
+payload_size|负载大小|Payload size
+minimum_boot|最低 Boot 版本|Minimum boot version
+max_chunk|最大分块|Maximum chunk
+max_image|最大镜像|Maximum image size
+max_attempts|最多试运行次数|Maximum trial attempts
+resume|支持续传|Resume supported
+confirmed_slot|已确认槽|Confirmed slot
+download_slot|下载槽|Download slot
+attempts|试运行次数|Trial attempts
+total|总字节数|Total bytes
+install_offset|安装偏移|Install offset
+confirmed_manifest_digest|已确认清单摘要|Confirmed manifest digest
+instance|工位实例|Station instance
+endpoint|通讯端点|Endpoint
+image|镜像|Image
+manifest|发布清单|Release manifest
+board|板卡|Board
+device|芯片|Device
+addresses|负载链接地址|Payload link addresses
+total_flash|Flash 总容量|Total flash
+program_unit|写入粒度|Program unit
+interrupted|主机已退出，等待对账|Host exited, reconciliation required
+"""
+CAT = {a: (b, c) for a, b, c in (line.split("|", 2) for line in ROWS.strip().splitlines())}
+
+
+def tr(language, key):
+    return CAT[key][0 if language == "zh" else 1] if key in CAT else key

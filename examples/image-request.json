@@ -1,0 +1,6 @@
+{
+  "vendor": 1, "product": 1, "component": 1,
+  "key_id": 1, "version": "1.2.0", "counter": 7,
+  "link_address": 18446744073709551615, "envelope_size": 512,
+  "hw_min": 1, "hw_max": 1, "min_boot": "1.0.0-rc.1"
+}
