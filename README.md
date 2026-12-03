@@ -1,8 +1,8 @@
 # Universal Boot Studio
 
-面向 Universal Boot 的中英文固件桌面工作台。Studio 调用独立的 Tools 和 Host SDK，支持签名制品构建、验签、板卡分区检查、单设备升级、整机发布和任务报告。版本 0.1.0 已在 Linux 上与 C Native 文件设备完成集成验证。
+面向 Universal Boot 的中英文固件桌面工作台。Studio 调用独立的 Tools 和 Host SDK，支持签名制品构建、验签、板卡分区检查、单设备升级、整机发布和任务报告。版本 0.1.1 已在 Linux 上与 C Native 文件设备完成集成验证。
 
-A bilingual Qt desktop workbench for building signed artifacts, inspecting board layouts, updating devices and reconciling multi-board releases. The Tools and Host SDKs own the artifact and deployment contracts. Version 0.1.0 was verified on Linux with the C Native reference device.
+A bilingual Qt desktop workbench for building signed artifacts, inspecting board layouts, updating devices and reconciling multi-board releases. The Tools and Host SDKs own the artifact and deployment contracts. Version 0.1.1 was verified on Linux with the C Native reference device.
 
 ## 安装 / Install
 
@@ -12,13 +12,14 @@ Use Python 3.11+ and OpenSSL 3 on PATH. Run these commands at the repository roo
 ```sh
 python -m venv .venv
 . .venv/bin/activate
-python -m pip install --find-links ./vendor/wheels .
+python scripts/sdk.py
+python -m pip install --find-links ./build/wheels .
 uff-studio --workspace ./boot-workspace --lang zh
 ```
 
-使用 `--lang en` 启动英文界面，也可在工具栏即时切换语言。两个配套 SDK 的 wheel 位于仓库中，Qt 和驱动依赖从配置的 Python 包索引安装。
+使用 `--lang en` 启动英文界面，也可在工具栏即时切换语言。安装脚本从 Tools 和 Host 的 GitHub Release 获取匹配 wheel 并核对来源提交和 SHA-256，Qt 和驱动依赖从配置的 Python 包索引安装。
 
-Use `--lang en` for English or switch languages from the toolbar. The two matching SDK wheels are bundled. Qt and driver dependencies are installed from the configured Python index. [SDK 来源与校验 / SDK provenance](vendor/README.md)
+Use `--lang en` for English or switch languages from the toolbar. The SDK fetch step verifies both upstream release wheels against pinned Git revisions and SHA-256 digests. Qt and driver dependencies are installed from the configured Python index. [SDK 来源与校验 / SDK provenance](sdk-lock.json)
 
 ## 双板演示 / Two-board Native demo
 
@@ -28,7 +29,7 @@ Build the pinned POSIX Native reference device using CMake 3.22+ and a C compile
 
 ```sh
 git clone https://github.com/X-Gen-Lab/universal-boot.git ../universal-boot
-git -C ../universal-boot checkout --detach 464a48da2f87d83e1519ff2682e92b666013a90d
+git -C ../universal-boot checkout --detach 583061103328d58a77871fd7ab3dbf709c2a47fd
 git -C ../universal-boot submodule update --init ext/bearssl
 cmake -S ../universal-boot -B ../universal-boot/build-native -DUFF_BUILD_NATIVE=ON
 cmake --build ../universal-boot/build-native --target uff_native
@@ -52,7 +53,15 @@ export UFF_NATIVE_TEST_BINARY="$PWD/../universal-boot/build-native/ports/native/
 QT_QPA_PLATFORM=offscreen python -m pytest -q tests
 ```
 
-设置 `UFF_NATIVE_TEST_BINARY` 后可执行全部 21 项工作台验收测试。未配置参考设备时，依赖它的用例会跳过。
-Set `UFF_NATIVE_TEST_BINARY` to execute all 21 tests. Native-dependent tests skip when the binary is unavailable.
+设置 `UFF_NATIVE_TEST_BINARY` 后可执行全部 22 项工作台验收测试。未配置参考设备时，依赖它的用例会跳过。
+Set `UFF_NATIVE_TEST_BINARY` to execute all 22 tests. Native-dependent tests skip when the binary is unavailable.
 
-[中英文架构、阶段验收与已知边界 / Bilingual architecture and qualification](docs/architecture.html)（下载后用浏览器打开 / Download and open locally.）
+[0.1.0 中英文架构、阶段验收与已知边界 / Bilingual architecture and qualification](docs/architecture.html)（下载后用浏览器打开 / Download and open locally.）
+
+## 平台覆盖 / Platform coverage
+
+Linux 和 macOS 使用 C Native、PTY 和 TCP。Windows 使用原生 Python 运行桌面、签名、任务持久化和 TCP 回环查询测试；TCP 对端提供固定协议响应。Windows 本地 C Native 及物理硬件测试尚待验收。CI 检查指定范围的测试均实际执行，并归档每个组合的 JUnit 记录。
+
+Linux and macOS exercise C Native, PTY and TCP. Windows exercises desktop, artifact, runtime and loopback TCP with a deterministic protocol peer. Windows C Native and physical qualification remain open. Each platform emits its own JUnit receipt.
+
+离线安装时提前获取两个 SDK wheel 以及本机 Python、Qt 和驱动依赖，再用 `python scripts/sdk.py --verify-only --directory WHEELHOUSE` 核对 SDK。独立复现发布制品使用 `python scripts/rebuild_sdks.py`。

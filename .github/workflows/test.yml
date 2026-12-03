@@ -18,21 +18,57 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: ${{ matrix.python }}
-      - run: python -m pip install --find-links ./vendor/wheels . pytest
+      - name: Provision Linux Qt runtime libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0
+      - name: Verify tagged SDK wheels and provenance
+        run: python scripts/sdk.py
+      - run: python -m pip install ./build/wheels/*.whl . pytest
+        shell: bash
       - run: openssl version
+      - name: Read revision lock
+        id: lock
+        shell: bash
+        run: python -c 'import json; print("matrix="+json.dumps(json.load(open("sdk-lock.json"))))' >> "$GITHUB_OUTPUT"
       - name: Check out the qualified Native reference
         if: runner.os != 'Windows'
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: X-Gen-Lab/universal-boot
-          ref: 464a48da2f87d83e1519ff2682e92b666013a90d
+          ref: ${{ fromJSON(steps.lock.outputs.matrix).core.commit }}
           path: dependencies/core
-      - name: Build the C Native device
+      - name: Build and verify the POSIX reference device
         if: runner.os != 'Windows'
         shell: bash
+        env:
+          BEARSSL_SHA: ${{ fromJSON(steps.lock.outputs.matrix).core.bearssl }}
         run: |
-          git -C dependencies/core submodule update --init ext/bearssl || git -C dependencies/core -c submodule.ext/bearssl.url=https://github.com/merlokk/bearssl.git submodule update --init ext/bearssl
+          git -C dependencies/core submodule update --init ext/bearssl
+          test "$(git -C dependencies/core/ext/bearssl rev-parse HEAD)" = "$BEARSSL_SHA"
           cmake -S dependencies/core -B build/native -DUFF_BUILD_NATIVE=ON
           cmake --build build/native --target uff_native --parallel 4
+          test -x "$PWD/build/native/ports/native/uff_native"
           echo "UFF_NATIVE_TEST_BINARY=$PWD/build/native/ports/native/uff_native" >> "$GITHUB_ENV"
-      - run: python -m pytest -q -ra tests
+      - name: POSIX desktop, TCP, PTY and Native transactions
+        if: runner.os != 'Windows'
+        run: python -m pytest -q --junitxml=qualification.xml tests
+      - name: Windows desktop, artifact, runtime and TCP contracts
+        if: runner.os == 'Windows'
+        run: python -m pytest -q --junitxml=qualification.xml tests/test_application.py tests/test_tcp.py tests/test_ui.py::test_live_language_worker_and_restore
+      - name: Reject unexpectedly skipped or missing mandatory tests
+        run: python scripts/check_results.py qualification.xml
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: qualification-${{ matrix.os }}-py${{ matrix.python }}
+          path: qualification.xml
+          if-no-files-found: error
+  rebuild:
+    name: Verify both published wheels against upstream source
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+      - run: python scripts/rebuild_sdks.py
