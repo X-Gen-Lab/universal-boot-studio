@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "universal-boot-studio"
-version = "0.1.1"
+version = "0.2.0.dev0"
 description = "Bilingual local workstation for Universal Boot firmware and devices"
 requires-python = ">=3.11"
 dependencies = ["universal-boot-tools==1.0.0rc3", "universal-boot-host==1.0.0rc4", "PySide6-Essentials>=6.7,<7"]
@@ -13,5 +13,5 @@ dependencies = ["universal-boot-tools==1.0.0rc3", "universal-boot-host==1.0.0rc4
 uff-studio = "uff_studio.window:main"
 uff-studio-demo = "uff_studio.demo:main"
 
-[tool.setuptools]
-packages = ["uff_studio"]
+[tool.setuptools.packages.find]
+include = ["uff_studio*"]

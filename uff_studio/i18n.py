@@ -1,6 +1,7 @@
 """Stable machine codes stay in reports. Human-facing strings switch live."""
 
 ROWS = """
+queued_count|排队中 {count} 项|{count} queued
 overview|工作空间概览|Workspace overview
 firmware|固件制品|Firmware artifacts
 release_page|整机发布|Fleet releases
