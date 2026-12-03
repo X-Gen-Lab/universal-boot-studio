@@ -1,5 +1,5 @@
 {
-  "studio": "0.1.1",
+  "studio": "0.2.0.dev0",
   "core": {
     "repository": "X-Gen-Lab/universal-boot",
     "commit": "c43177ab3271a664ec60bd893aa900c2a59b796b",

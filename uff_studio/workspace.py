@@ -4,8 +4,9 @@ from uff_host.runtime import RuntimeStore
 
 
 class Workspace(RuntimeStore):
-    def __init__(self, root):
+    def __init__(self, root, *, catalog_root=None):
         super().__init__(root)
+        self.catalog_root = catalog_root or self.root
         with self.connection() as conn:
             conn.execute("create table if not exists settings (name text primary key, value text not null)")
 

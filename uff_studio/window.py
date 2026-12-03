@@ -4,9 +4,8 @@ import argparse
 import json
 from pathlib import Path
 import sys
-import threading
 
-from PySide6.QtCore import QByteArray, Qt, QThread, Signal, Slot
+from PySide6.QtCore import QByteArray, Qt, Slot
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
@@ -36,31 +35,17 @@ from PySide6.QtWidgets import (
 )
 
 from uff_host.api import DeviceError, Endpoint, Rejected, Station, query, resource_lock
-from uff_tools.api import board_profile, reference_boards
+from .pages.boards import BoardsPage
+from .pages.history import HistoryPage
+from .pages.firmware import FirmwarePage
+from .runtime.task_controller import TaskController
 from .i18n import CAT, tr
+from .projects import Projects
 from .release_editor import ReleaseEditor
 from .service import Services
 from .style import sheet
-from .widgets import Builder, Table, report_html
+from .widgets import Builder, Table
 from .workspace import Workspace
-
-
-class Task(QThread):
-    result = Signal(object)
-    failed = Signal(object)
-    event = Signal(str, object)
-
-    def __init__(self, call, parent):
-        super().__init__(parent)
-        self.call = call
-
-    def run(self):
-        try:
-            value = self.call(self.event.emit)
-        except Exception as exc:
-            self.failed.emit(exc)
-        else:
-            self.result.emit(value)
 
 
 class Window(QMainWindow):
@@ -68,13 +53,20 @@ class Window(QMainWindow):
 
     def __init__(self, workspace, station=None, lang=None, native=None):
         super().__init__()
-        self.ws, self.s = workspace, Services(workspace, station)
+        self.projects = Projects(workspace)
+        self.project_id = self.projects.last()
+        self.ws = self.projects.open(self.project_id)
+        self.s = Services(self.ws, station)
         self.native = native
         self.lang = lang or workspace.setting("language", "zh")
         self.dark = workspace.setting("theme", "light") == "dark"
         self.translations, self.actions = [], []
-        self.worker = self.callback = None
-        self.pause = threading.Event()
+        self.tasks = TaskController(self)
+        self.tasks.state_changed.connect(self.update_activity)
+        self.tasks.completed.connect(lambda: self.append("done"))
+        self.tasks.failed.connect(self.error)
+        self.tasks.event.connect(self.live_event)
+        self.tasks.idle.connect(self.refresh)
         self.prechecked = None
         self.observation = None
         self.detail_value = None
@@ -103,7 +95,7 @@ class Window(QMainWindow):
             data = workspace.setting(name)
             if data:
                 restore(QByteArray.fromBase64(data.encode()))
-        self.busy(False)
+        self.update_activity()
 
     def t(self, key):
         return tr(self.lang, key)
@@ -211,6 +203,8 @@ class Window(QMainWindow):
         self.textbind(menu.setTitle, "workspace")
         for key, fn in (
             ("select_workspace", self.switch_workspace),
+            ("select_project", self.select_project),
+            ("new_project", self.new_project),
             ("choose_station", self.load_station),
             ("select_native", self.choose_native),
         ):
@@ -272,15 +266,10 @@ class Window(QMainWindow):
         self.recent.clicked.connect(lambda _: self.details(json.loads(self.recent.chosen()["plan"])))
 
     def make_firmware(self, l):
-        self.row(l, self.button("build", self.build_dialog, True), self.button("import", self.import_dialog))
-        self.artifacts = Table(["name", "kind", "size", "digest"], self.t)
-        l.addWidget(self.artifacts, 1)
-        self.row(
-            l,
-            self.button("inspect", lambda: self.artifact_view(False)),
-            self.button("verify", lambda: self.artifact_view(True)),
-            self.button("export", self.export_artifact),
-        )
+        self.firmware_page = FirmwarePage(self.t, self.textbind, self.button, lambda: self.s, self.launch,
+                                          self.build_dialog, self.import_dialog, self.artifact_view,
+                                          self.export_artifact)
+        l.addWidget(self.firmware_page)
 
     def make_release_page(self, l):
         l.addWidget(self.label("fleet_note", "muted"))
@@ -347,37 +336,27 @@ class Window(QMainWindow):
             l.addWidget(bar)
         self.pause_btn = QPushButton()
         self.textbind(self.pause_btn.setText, "pause_action")
-        self.pause_btn.clicked.connect(self.pause.set)
+        self.pause_btn.clicked.connect(self.tasks.pause.set)
         self.row(l, self.pause_btn, self.button("abort_action", lambda: self.run_update("abort")))
         l.addStretch()
 
     def make_boards(self, l):
-        self.profiles = QComboBox()
-        for p in reference_boards():
-            self.profiles.addItem(p.parent.name + " / " + p.stem, str(p))
-        self.row(
-            l,
-            self.profiles,
-            self.button("layout", lambda: self.load_board(self.profiles.currentData()), True),
-            self.button("board_load", self.choose_board),
-        )
-        self.board_bar = QHBoxLayout()
-        self.board_bar.setSpacing(2)
-        l.addLayout(self.board_bar)
-        self.parts = Table(["partition", "offset", "bytes"], self.t)
-        l.addWidget(self.parts)
+        self.boards_page = BoardsPage(self.t, self.textbind, self.launch, self.details)
+        l.addWidget(self.boards_page)
 
     def make_history(self, l):
-        self.history = Table(["target", "job", "state", "updated"], self.t)
-        l.addWidget(self.history)
-        self.row(l, self.button("detail", self.history_detail), self.button("report", self.report))
+        self.history_page = HistoryPage(lambda: self.lang, lambda: self.ws, self.textbind,
+                                        self.selected, self.launch)
+        l.addWidget(self.history_page)
 
     def translate(self):
         for fn, key in self.translations:
             fn(self.t(key))
         for n, key in enumerate(self.pages):
             self.nav.item(n).setText(self.t(key))
-        self.worklabel.setText("    " + self.t("workspace") + "   /   " + self.ws.root.name)
+        names = {row["id"]: row["name"] for row in self.projects.names()}
+        project_name = names.get(self.project_id, self.t("project_default"))
+        self.worklabel.setText(f"    {self.projects.root.root.name}   /   {project_name}")
         self.languages.setAccessibleName(self.t("language"))
         self.setStyleSheet(sheet(self.dark))
         from PySide6.QtCore import QLibraryInfo, QTranslator
@@ -395,50 +374,35 @@ class Window(QMainWindow):
 
     def set_language(self):
         self.lang = self.languages.currentData()
-        self.ws.configure("language", self.lang)
+        self.projects.root.configure("language", self.lang)
         self.translate()
         self.refresh()
 
     def set_theme(self):
         self.dark = not self.dark
-        self.ws.configure("theme", "dark" if self.dark else "light")
+        self.projects.root.configure("theme", "dark" if self.dark else "light")
         self.setStyleSheet(sheet(self.dark))
 
-    def busy(self, on):
-        for a in self.actions:
-            a.setEnabled(not on)
-        self.pause_btn.setEnabled(False)
-        self.activity.setText(self.t("working" if on else "ready_ui") + "   ")
+    @property
+    def worker(self):
+        return self.tasks.active
 
-    def launch(self, call, callback=None, *, can_pause=False):
-        if self.worker:
-            return
-        self.callback = callback or self.details
-        self.worker = Task(call, self)
-        self.worker.result.connect(self.completed)
-        self.worker.failed.connect(self.error)
-        self.worker.event.connect(self.live_event)
-        self.worker.finished.connect(self.finished)
-        self.busy(True)
-        self.pause.clear()
-        self.pause_btn.setEnabled(can_pause)
-        self.worker.start()
+    def show_activity(self):
+        pending = len(self.tasks.waiting)
+        message = self.t("working" if self.worker else "ready_ui")
+        if pending:
+            message += " · " + self.t("queued_count").format(count=pending)
+        self.activity.setText(message + "   ")
 
-    @Slot(object)
-    def completed(self, value):
-        try:
-            self.callback(value)
-            self.append("done")
-        except Exception as exc:
-            self.error(exc)
+    def update_activity(self):
+        for action in self.actions:
+            action.setEnabled(self.worker is None)
+        self.pause_btn.setEnabled(bool(self.worker and self.worker.request.can_pause))
+        self.show_activity()
 
-    @Slot()
-    def finished(self):
-        old = self.worker
-        self.worker = None
-        old.deleteLater()
-        self.busy(False)
-        self.refresh()
+    def launch(self, call, callback=None, *, can_pause=False, queueable=False):
+        if not self.tasks.submit(call, callback or self.details, queueable=queueable, can_pause=can_pause):
+            self.statusBar().showMessage(self.t("close_busy"), 5000)
 
     def append(self, key, data=None):
         from datetime import datetime, timezone
@@ -536,9 +500,9 @@ class Window(QMainWindow):
         for widget, value in zip(self.metrics, (len(arts), len(endpoints), len(pending))):
             widget.setText(str(value))
         self.recent.replace(jobs[:8])
-        self.history.replace(jobs)
+        self.history_page.table.replace(jobs)
         self.library.replace(arts[:8])
-        self.artifacts.replace([a for a in arts if a["kind"] == "ufi"])
+        self.firmware_page.set_images(arts)
         self.releases.replace([a for a in arts if a["kind"] == "ufr"])
         self.endpoints.replace([dict(target=n, kind=e.kind, address=e.address) for n, e in endpoints.items()])
         self.combo(self.target, [(n, n) for n in endpoints])
@@ -555,7 +519,7 @@ class Window(QMainWindow):
                 if json.loads(j["plan"]).get("kind") != "fleet"
             ],
         )
-        self.activity.setText(self.t("working" if self.worker else "ready_ui") + "   ")
+        self.show_activity()
 
     def load_station(self):
         p, _ = QFileDialog.getOpenFileName(self, self.t("choose_station"), "", "*.json")
@@ -577,18 +541,54 @@ class Window(QMainWindow):
                 self.s.station.native = p
             self.clear_preflight()
 
+    def activate_project(self, projects, project_id):
+        if self.worker:
+            raise Rejected("BUSY")
+        workspace = projects.open(project_id)
+        recent = workspace.rows("select at,kind,data from events order by rowid desc limit 60")
+        logs = [(e["at"][11:19], e["kind"], json.loads(e["data"])) for e in reversed(recent)]
+        services = Services(workspace, None)
+        projects.remember(project_id)
+        self.projects, self.project_id = projects, project_id
+        self.ws, self.s = workspace, services
+        self.logs, self.detail_value, self.observation = logs, None, None
+        self.fleet_bind.setChecked(False)
+        self.clear_preflight()
+        self.inspector.clear()
+        self.translate()
+        self.refresh()
+
     def switch_workspace(self):
-        p = QFileDialog.getExistingDirectory(self, self.t("select_workspace"))
-        if p:
+        path = QFileDialog.getExistingDirectory(self, self.t("select_workspace"))
+        if path:
             try:
-                self.ws = Workspace(p)
-                self.s = Services(self.ws, self.s.station)
-                self.logs.clear()
-                self.detail_value = None
-                self.clear_preflight()
-                self.translate()
-                self.refresh()
-            except OSError as exc:
+                projects = Projects(Workspace(path))
+                self.activate_project(projects, projects.last())
+            except Exception as exc:
+                self.error(exc)
+
+    def select_project(self):
+        choices = [(Projects.DEFAULT, self.t("project_default"))]
+        choices.extend((row["id"], row["name"]) for row in self.projects.names())
+        labels = [f"{name} ({project_id})" for project_id, name in choices]
+        index = next(i for i, (key, _) in enumerate(choices) if key == self.project_id)
+        selected, ok = QInputDialog.getItem(self, self.t("select_project"), self.t("project"),
+                                            labels, index, False)
+        if ok:
+            project_id = choices[labels.index(selected)][0]
+            if project_id != self.project_id:
+                try:
+                    self.activate_project(self.projects, project_id)
+                except Exception as exc:
+                    self.error(exc)
+
+    def new_project(self):
+        name, ok = QInputDialog.getText(self, self.t("new_project"), self.t("project_name"))
+        if ok:
+            try:
+                project_id = self.projects.create(name)
+                self.activate_project(self.projects, project_id)
+            except Exception as exc:
                 self.error(exc)
 
     def import_dialog(self):
@@ -606,7 +606,7 @@ class Window(QMainWindow):
                 self.error(exc)
 
     def artifact_view(self, auth):
-        row = self.selected(self.artifacts)
+        row = self.selected(self.firmware_page.table)
         if row:
             pub = None
             if auth:
@@ -616,7 +616,7 @@ class Window(QMainWindow):
             self.launch(lambda _: self.s.inspect(row["digest"], "ufi", pub))
 
     def export_artifact(self):
-        row = self.selected(self.artifacts)
+        row = self.selected(self.firmware_page.table)
         if row:
             dest, _ = QFileDialog.getSaveFileName(self, self.t("export"), row["name"], "*.ufi")
             if dest:
@@ -720,6 +720,8 @@ class Window(QMainWindow):
         self.clear_preflight()
 
         def ready(data):
+            if (self.target.currentData(), self.image.currentData()) != (target, digest):
+                return
             self.prechecked = data
             self.details(data)
             self.append("ready_check")
@@ -761,7 +763,7 @@ class Window(QMainWindow):
                 direct=direct,
                 resume=job,
                 expected=expected,
-                pause=self.pause.is_set,
+                pause=self.tasks.pause.is_set,
                 notify=notify,
                 operation="abort" if op == "abort" else "upgrade",
             ),
@@ -769,71 +771,13 @@ class Window(QMainWindow):
             can_pause=op != "abort",
         )
 
-    def choose_board(self):
-        path, _ = QFileDialog.getOpenFileName(self, self.t("board_load"), "", "*.toml")
-        if path:
-            self.load_board(path)
-
-    def load_board(self, path):
-        def show(profile):
-            rows = sorted(profile["partitions"].items(), key=lambda kv: kv[1][0])
-            self.parts.replace([dict(partition=n, offset=hex(v[0]), bytes=v[1]) for n, v in rows])
-            while self.board_bar.count():
-                self.board_bar.takeAt(0).widget().deleteLater()
-            colors = ["#237c6d", "#489486", "#79ae8d", "#4d88a1", "#467084", "#8a788f"]
-            for i, (name, (_, size)) in enumerate(rows):
-                col = QFrame()
-                col.setFixedHeight(25)
-                col.setToolTip(f"{name} · {size:,} B")
-                col.setStyleSheet("background:" + colors[i % len(colors)] + ";border-radius:2px;")
-                self.board_bar.addWidget(col, max(1, round(size * 1000 / profile["total_flash"])))
-            self.details(
-                {
-                    k: profile[k]
-                    for k in ("board", "device", "strategy", "addresses", "total_flash", "program_unit")
-                }
-            )
-
-        self.launch(lambda _: board_profile(path), show)
-
-    def history_detail(self):
-        job = self.selected(self.history)
-        if job:
-            self.launch(lambda _: self.ws.report(job["id"]))
-
-    def report(self):
-        job = self.selected(self.history)
-        if job:
-            p, _ = QFileDialog.getSaveFileName(
-                self,
-                self.t("report"),
-                str(self.ws.root / "reports" / (job["id"] + ".html")),
-                "*.html;;*.json",
-            )
-            lang = self.lang
-            if p:
-
-                def write(_):
-                    data = self.ws.report(job["id"])
-                    text = (
-                        json.dumps(data, indent=2, ensure_ascii=False)
-                        if p.lower().endswith(".json")
-                        else report_html(data, lang)
-                    )
-                    from .files import write_atomic
-
-                    write_atomic(Path(p), text.encode("utf-8"))
-                    return {"file": p}
-
-                self.launch(write)
-
     def closeEvent(self, event):
         if self.worker is not None:
             event.ignore()
             self.statusBar().showMessage(self.t("close_busy"), 10000)
             return
         for key, data in (("geometry", self.saveGeometry()), ("layout", self.saveState())):
-            self.ws.configure(key, bytes(data.toBase64()).decode())
+            self.projects.root.configure(key, bytes(data.toBase64()).decode())
         event.accept()
 
 

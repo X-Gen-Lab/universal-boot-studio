@@ -20,7 +20,7 @@ from uff_host.jobs import DeploymentService
 
 class Services(DeploymentService):
     def build(self, source, key, request: ImageRequest, capacity):
-        if Path(key).resolve().is_relative_to(self.ws.root):
+        if Path(key).resolve().is_relative_to(self.ws.catalog_root):
             raise Rejected("PRIVATE_LOCATION")
         with tempfile.TemporaryDirectory(dir=self.ws.meta) as tmp:
             out = Path(tmp) / (Path(source).stem + ".ufi")
@@ -33,7 +33,7 @@ class Services(DeploymentService):
         )
 
     def release(self, spec, key_id, key):
-        if Path(key).resolve().is_relative_to(self.ws.root):
+        if Path(key).resolve().is_relative_to(self.ws.catalog_root):
             raise Rejected("PRIVATE_LOCATION")
         with tempfile.TemporaryDirectory(dir=self.ws.meta) as tmp:
             out = Path(tmp) / (Path(spec).stem + ".ufr")
@@ -68,3 +68,35 @@ class Services(DeploymentService):
             source = Path(tmp) / "release.json"
             source.write_text(json.dumps(dict(config, components=members)), encoding="utf-8")
             return self.release(source, key_id, key)
+
+    def compare_images(self, left, right):
+        """Compare payload offsets independently of signature bytes and envelope lengths."""
+        with self.ws.snapshot(left) as first, self.ws.snapshot(right) as second:
+            a, b = inspect_image(first), inspect_image(second)
+            differing = abs(a["payload_size"] - b["payload_size"])
+            first_difference = None
+            offset = 0
+            with first.open("rb") as x, second.open("rb") as y:
+                x.seek(a["envelope_size"])
+                y.seek(b["envelope_size"])
+                while True:
+                    chunk_x, chunk_y = x.read(65536), y.read(65536)
+                    shared = min(len(chunk_x), len(chunk_y))
+                    if not shared:
+                        break
+                    if chunk_x[:shared] != chunk_y[:shared]:
+                        for i in range(shared):
+                            if chunk_x[i] != chunk_y[i]:
+                                differing += 1
+                                if first_difference is None:
+                                    first_difference = offset + i
+                    offset += shared
+            if first_difference is None and a["payload_size"] != b["payload_size"]:
+                first_difference = min(a["payload_size"], b["payload_size"])
+            return {
+                "left_image": {"digest": left, **a},
+                "right_image": {"digest": right, **b},
+                "changed_fields": [key for key in a if a[key] != b[key]],
+                "different_payload_bytes": differing,
+                "first_payload_difference": first_difference,
+            }

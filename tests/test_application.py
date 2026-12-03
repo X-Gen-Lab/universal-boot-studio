@@ -132,3 +132,43 @@ def test_headless_sdk_imports_no_qt_and_cli_matches_workspace(bench):
         == 0
     )
     assert len(s.ws.artifacts()) == 3
+
+
+def test_compare_payload_differences_and_signed_metadata(bench, tmp_path):
+    root, service = bench
+    req = ImageRequest(1, 1, 1, 1, "1.2.0", 7, RELOCATABLE)
+    key = root / "dev-keys/image.pem"
+    content = tmp_path / "app.bin"
+    content.write_bytes(b"a" * 65537)
+    left = service.build(content, key, req, 70000)
+    content.write_bytes(b"a" * 65536 + b"bc")
+    right = service.build(content, key, req, 70000)
+    result = service.compare_images(left, right)
+    assert result["first_payload_difference"] == 65536
+    assert result["different_payload_bytes"] == 2
+    assert "payload_digest" in result["changed_fields"]
+    assert result["left_image"]["version"] == "1.2.0"
+    same = service.compare_images(right, right)
+    assert same["different_payload_bytes"] == 0 and same["first_payload_difference"] is None
+
+
+def test_static_ui_keys_have_unique_translations():
+    import ast
+    from pathlib import Path
+    from uff_studio import i18n
+
+    rows = [row.split("|", 2) for row in i18n.ROWS.strip().splitlines()]
+    assert len(rows) == len({key for key, _, _ in rows})
+    assert all(zh.strip() and en.strip() for _, zh, en in rows)
+    positions = {"t": 0, "translate": 0, "tr": 1, "textbind": 1, "bind": 1, "label": 0, "button": 0}
+    for path in Path(i18n.__file__).parent.rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.Call):
+                continue
+            name = getattr(node.func, "attr", getattr(node.func, "id", ""))
+            index = positions.get(name)
+            if index is None or index >= len(node.args):
+                continue
+            arg = node.args[index]
+            if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                assert arg.value in i18n.CAT, (path.name, node.lineno, arg.value)
