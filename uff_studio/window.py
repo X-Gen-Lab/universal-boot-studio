@@ -39,6 +39,7 @@ from .pages.boards import BoardsPage
 from .pages.history import HistoryPage
 from .runtime.task_controller import TaskController
 from .i18n import CAT, tr
+from .projects import Projects
 from .release_editor import ReleaseEditor
 from .service import Services
 from .style import sheet
@@ -51,7 +52,10 @@ class Window(QMainWindow):
 
     def __init__(self, workspace, station=None, lang=None, native=None):
         super().__init__()
-        self.ws, self.s = workspace, Services(workspace, station)
+        self.projects = Projects(workspace)
+        self.project_id = self.projects.last()
+        self.ws = self.projects.open(self.project_id)
+        self.s = Services(self.ws, station)
         self.native = native
         self.lang = lang or workspace.setting("language", "zh")
         self.dark = workspace.setting("theme", "light") == "dark"
@@ -198,6 +202,8 @@ class Window(QMainWindow):
         self.textbind(menu.setTitle, "workspace")
         for key, fn in (
             ("select_workspace", self.switch_workspace),
+            ("select_project", self.select_project),
+            ("new_project", self.new_project),
             ("choose_station", self.load_station),
             ("select_native", self.choose_native),
         ):
@@ -352,7 +358,9 @@ class Window(QMainWindow):
             fn(self.t(key))
         for n, key in enumerate(self.pages):
             self.nav.item(n).setText(self.t(key))
-        self.worklabel.setText("    " + self.t("workspace") + "   /   " + self.ws.root.name)
+        names = {row["id"]: row["name"] for row in self.projects.names()}
+        project_name = names.get(self.project_id, self.t("project_default"))
+        self.worklabel.setText(f"    {self.projects.root.root.name}   /   {project_name}")
         self.languages.setAccessibleName(self.t("language"))
         self.setStyleSheet(sheet(self.dark))
         from PySide6.QtCore import QLibraryInfo, QTranslator
@@ -370,13 +378,13 @@ class Window(QMainWindow):
 
     def set_language(self):
         self.lang = self.languages.currentData()
-        self.ws.configure("language", self.lang)
+        self.projects.root.configure("language", self.lang)
         self.translate()
         self.refresh()
 
     def set_theme(self):
         self.dark = not self.dark
-        self.ws.configure("theme", "dark" if self.dark else "light")
+        self.projects.root.configure("theme", "dark" if self.dark else "light")
         self.setStyleSheet(sheet(self.dark))
 
     @property
@@ -537,18 +545,54 @@ class Window(QMainWindow):
                 self.s.station.native = p
             self.clear_preflight()
 
+    def activate_project(self, projects, project_id):
+        if self.worker:
+            raise Rejected("BUSY")
+        workspace = projects.open(project_id)
+        recent = workspace.rows("select at,kind,data from events order by rowid desc limit 60")
+        logs = [(e["at"][11:19], e["kind"], json.loads(e["data"])) for e in reversed(recent)]
+        services = Services(workspace, None)
+        projects.remember(project_id)
+        self.projects, self.project_id = projects, project_id
+        self.ws, self.s = workspace, services
+        self.logs, self.detail_value, self.observation = logs, None, None
+        self.fleet_bind.setChecked(False)
+        self.clear_preflight()
+        self.inspector.clear()
+        self.translate()
+        self.refresh()
+
     def switch_workspace(self):
-        p = QFileDialog.getExistingDirectory(self, self.t("select_workspace"))
-        if p:
+        path = QFileDialog.getExistingDirectory(self, self.t("select_workspace"))
+        if path:
             try:
-                self.ws = Workspace(p)
-                self.s = Services(self.ws, self.s.station)
-                self.logs.clear()
-                self.detail_value = None
-                self.clear_preflight()
-                self.translate()
-                self.refresh()
-            except OSError as exc:
+                projects = Projects(Workspace(path))
+                self.activate_project(projects, projects.last())
+            except Exception as exc:
+                self.error(exc)
+
+    def select_project(self):
+        choices = [(Projects.DEFAULT, self.t("project_default"))]
+        choices.extend((row["id"], row["name"]) for row in self.projects.names())
+        labels = [f"{name} ({project_id})" for project_id, name in choices]
+        index = next(i for i, (key, _) in enumerate(choices) if key == self.project_id)
+        selected, ok = QInputDialog.getItem(self, self.t("select_project"), self.t("project"),
+                                            labels, index, False)
+        if ok:
+            project_id = choices[labels.index(selected)][0]
+            if project_id != self.project_id:
+                try:
+                    self.activate_project(self.projects, project_id)
+                except Exception as exc:
+                    self.error(exc)
+
+    def new_project(self):
+        name, ok = QInputDialog.getText(self, self.t("new_project"), self.t("project_name"))
+        if ok:
+            try:
+                project_id = self.projects.create(name)
+                self.activate_project(self.projects, project_id)
+            except Exception as exc:
                 self.error(exc)
 
     def import_dialog(self):
@@ -737,7 +781,7 @@ class Window(QMainWindow):
             self.statusBar().showMessage(self.t("close_busy"), 10000)
             return
         for key, data in (("geometry", self.saveGeometry()), ("layout", self.saveState())):
-            self.ws.configure(key, bytes(data.toBase64()).decode())
+            self.projects.root.configure(key, bytes(data.toBase64()).decode())
         event.accept()
 
 

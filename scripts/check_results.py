@@ -6,7 +6,8 @@ cases = ElementTree.parse(sys.argv[1]).findall(".//testcase")
 names = {case.get("name") for case in cases}
 required = {"test_station_tcp_device_observations", "test_live_language_worker_and_restore",
             "test_provider_verifies_before_publication", "test_concurrent_import_and_crash_recovery"}
-required.add("test_queued_reads_preserve_order_and_run_after_errors")
+required.update({"test_queued_reads_preserve_order_and_run_after_errors",
+                 "test_project_switch_isolates_artifacts_station_and_intent"})
 if sys.platform != "win32":
     required.update({"test_gui_update_preflight_and_confirmation", "test_real_process_exit_recovers_same_intent",
                      "test_pyserial_pty_queries_and_upgrades_native"})

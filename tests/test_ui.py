@@ -105,3 +105,39 @@ def test_queued_reads_preserve_order_and_run_after_errors(bench):
         wait(app, window)
         window.close()
         window.deleteLater()
+
+
+def test_project_switch_isolates_artifacts_station_and_intent(bench):
+    import pytest
+
+    from uff_host.api import Rejected
+    from uff_studio.projects import Projects
+
+    _, services = bench
+    app = QApplication.instance() or QApplication([])
+    window = Window(services.ws, services.station, "en")
+    catalog = window.projects
+    try:
+        assert window.ws.artifacts()
+        project = catalog.create("主控 / Controller")
+        with pytest.raises(Rejected, match="PROJECT_NAME"):
+            catalog.create("主控 / Controller")
+        window.activate_project(catalog, project)
+        assert window.ws.artifacts() == [] and window.ws.jobs() == []
+        assert window.s.station is None and window.prechecked is None
+        assert "主控 / Controller" in window.worklabel.text()
+        window.languages.setCurrentIndex(window.languages.findData("zh"))
+        reopened = Window(services.ws)
+        try:
+            assert reopened.project_id == project
+            assert reopened.lang == "zh" and reopened.s.station is None
+            reopened.activate_project(reopened.projects, Projects.DEFAULT)
+            assert reopened.ws.artifacts() == services.ws.artifacts()
+            assert reopened.s.station is None
+        finally:
+            reopened.close()
+            reopened.deleteLater()
+    finally:
+        window.close()
+        window.deleteLater()
+        app.processEvents()

@@ -53,8 +53,8 @@ export UFF_NATIVE_TEST_BINARY="$PWD/../universal-boot/build-native/ports/native/
 QT_QPA_PLATFORM=offscreen python -m pytest -q tests
 ```
 
-设置 `UFF_NATIVE_TEST_BINARY` 后可执行全部 23 项工作台验收测试。未配置参考设备时，依赖它的用例会跳过。
-Set `UFF_NATIVE_TEST_BINARY` to execute all 23 tests. Native-dependent tests skip when the binary is unavailable.
+设置 `UFF_NATIVE_TEST_BINARY` 后可执行全部 24 项工作台验收测试。未配置参考设备时，依赖它的用例会跳过。
+Set `UFF_NATIVE_TEST_BINARY` to execute all 24 tests. Native-dependent tests skip when the binary is unavailable.
 
 [0.1.0 中英文架构、阶段验收与已知边界 / Bilingual architecture and qualification](docs/architecture.html)（下载后用浏览器打开 / Download and open locally.）
 
@@ -71,3 +71,7 @@ Linux and macOS exercise C Native, PTY and TCP. Windows exercises desktop, artif
 板卡分区和任务历史各自管理页面、数据展示和导出。任务控制器按照提交顺序处理板卡检查和报告请求。排队期间继续显示任务计数，设备写入需要在当前任务结束后重新发起并确认。设备升级意图继续由 Host 持久化；关闭进程后，桌面只读请求无需恢复。
 
 The board and history pages own their views and actions. A Qt task controller runs board inspections and report requests in submission order. Device actions require an idle workbench and preserve their existing bindings and preflight. Host persists upgrade intent. Pending desktop reads are session-local.
+
+工作空间菜单支持新建和切换项目。默认项目直接读取已有工作空间。每个新增项目使用独立的制品库、任务历史和报告目录。切换后需要重新载入工位并执行预检。
+
+Create and switch projects in the Workspace menu. The default project opens the existing store in place. New projects have independent artifacts, jobs and reports. Load the station and run preflight again after switching projects.

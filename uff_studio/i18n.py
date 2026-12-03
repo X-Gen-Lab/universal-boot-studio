@@ -1,6 +1,13 @@
 """Stable machine codes stay in reports. Human-facing strings switch live."""
 
 ROWS = """
+project|项目|Project
+project_default|默认项目|Default project
+new_project|新建项目…|New project…
+select_project|切换项目…|Switch project…
+project_name|项目名称|Project name
+PROJECT_NAME|请输入唯一的项目名称（1 至 100 个字符）。|Enter a unique project name (1–100 characters).
+PROJECT_VERSION|无法打开此项目的配置。|Cannot open this project configuration.
 queued_count|排队中 {count} 项|{count} queued
 overview|工作空间概览|Workspace overview
 firmware|固件制品|Firmware artifacts
