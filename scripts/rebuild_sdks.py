@@ -8,6 +8,8 @@ import tempfile
 from sdk import ROOT, verify
 
 def main():
+    # Match the release runner so wheel member permissions are reproducible.
+    os.umask(0o022)
     locks = json.loads((ROOT / "sdk-lock.json").read_text())
     with tempfile.TemporaryDirectory() as tmp:
         for role in ("tools", "host"):

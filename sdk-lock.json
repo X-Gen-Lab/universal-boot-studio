@@ -2,7 +2,7 @@
   "studio": "0.1.1",
   "core": {
     "repository": "X-Gen-Lab/universal-boot",
-    "commit": "583061103328d58a77871fd7ab3dbf709c2a47fd",
+    "commit": "c43177ab3271a664ec60bd893aa900c2a59b796b",
     "bearssl": "8ef7680081c61b486622f2d983c0d3d21e83caad"
   },
   "tools": {

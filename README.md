@@ -29,7 +29,7 @@ Build the pinned POSIX Native reference device using CMake 3.22+ and a C compile
 
 ```sh
 git clone https://github.com/X-Gen-Lab/universal-boot.git ../universal-boot
-git -C ../universal-boot checkout --detach 583061103328d58a77871fd7ab3dbf709c2a47fd
+git -C ../universal-boot checkout --detach c43177ab3271a664ec60bd893aa900c2a59b796b
 git -C ../universal-boot submodule update --init ext/bearssl
 cmake -S ../universal-boot -B ../universal-boot/build-native -DUFF_BUILD_NATIVE=ON
 cmake --build ../universal-boot/build-native --target uff_native

@@ -41,8 +41,12 @@ jobs:
         if: runner.os != 'Windows'
         shell: bash
         env:
+          TOOLS_SHA: ${{ fromJSON(steps.lock.outputs.matrix).tools.commit }}
+          HOST_SHA: ${{ fromJSON(steps.lock.outputs.matrix).host.commit }}
           BEARSSL_SHA: ${{ fromJSON(steps.lock.outputs.matrix).core.bearssl }}
         run: |
+          test "$(git -C dependencies/core rev-parse HEAD:tools/image)" = "$TOOLS_SHA"
+          test "$(git -C dependencies/core rev-parse HEAD:tools/update)" = "$HOST_SHA"
           git -C dependencies/core submodule update --init ext/bearssl
           test "$(git -C dependencies/core/ext/bearssl rev-parse HEAD)" = "$BEARSSL_SHA"
           cmake -S dependencies/core -B build/native -DUFF_BUILD_NATIVE=ON
