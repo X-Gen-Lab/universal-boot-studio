@@ -1,6 +1,77 @@
 """Stable machine codes stay in reports. Human-facing strings switch live."""
 
 ROWS = """
+deployments|部署调度中心|Deployment center
+native_dispatch_unsupported|Windows 可查看调度界面。Native 设备执行在 Linux 或 macOS 上运行。|Windows supports the deployment views. Native execution runs on Linux or macOS.
+select_signed_release|选择签名发布包|Select signed release
+select_recorded_run|选择已记录的运行|Select recorded run
+native_station_required|载入文件型 Native 工位以计划或恢复部署。|Load a file-backed Native station to plan or resume a deployment.
+deployment_hint|选择已签整机发布包生成计划，或刷新该项目的运行记录。|Preview a signed fleet release or refresh this project's deployment history.
+open_deployments|前往部署调度|Open deployment center
+preview_deployment|生成部署计划|Preview deployment
+approve_deployment|确认计划并运行|Approve and run
+approve_plan_prompt|确认当前计划摘要与工位配置，授予该计划 1 小时执行权限。|Approve this plan digest and station binding for execution for one hour.
+supersede_release|申请以新发布替代当前互锁中的发布|Authorize superseding the held release
+refresh_runs|刷新运行记录|Refresh runs
+open_run|查看运行|Open run
+export_run|导出部署报告…|Export run report…
+all_targets|所有目标|All targets
+pause_run|暂停整批|Pause deployment
+continue_run|继续调度|Continue deployment
+renew_approval|续签计划授权|Renew plan approval
+pause_task|暂停所选任务|Pause selected task
+resume_task|恢复所选任务|Resume selected task
+cancel_task|取消未执行任务|Cancel unstarted task
+tasks_view|任务|Tasks
+dag_view|依赖图|Dependency graph
+resource_waits|资源等待|Resource waits
+timeline|执行时间线|Attempt timeline
+all_resources|所有资源|All resources
+no_attempts|暂无带时间戳的执行记录。|No timestamped attempts yet.
+task_label|任务阶段|Task stage
+transfer|已提交进度|Committed progress
+task_condition|当前原因|Current reason
+task_dependencies|前置任务|Prerequisites
+resource_id|资源标识|Resource identifier
+owner|持有者|Owner
+wait_reason|等待原因|Wait reason
+operator|操作员|Operator
+operator_id|操作员标识|Operator ID
+recovery_evidence|输入此次核验的依据。Host 会重新读取设备状态。|Enter the reconciliation note. Host will recheck device state.
+plan_summary|发布序号 {sequence} · 计划 SHA-256 {digest}|Release sequence {sequence} · Plan SHA-256 {digest}
+run_summary|运行 {run} · {state} · 互锁 {hold}|Run {run} · {state} · Interlock {hold}
+hold|获取互锁|Hold
+admit|准入|Admission
+prepare|准备|Prepare
+activate|激活|Activate
+reset|复位|Reset
+confirm|确认与回读|Confirm and read back
+stage_release|全组回读与解除|Cohort readback and release
+pausing|正在暂停|Pausing
+recovering|等待恢复核验|Recovery required
+waiting_resource|等待资源|Waiting for resources
+blocked_safety|安全条件阻塞|Blocked by safety gate
+succeeded|已成功|Succeeded
+failed_held|失败并保持互锁|Failed with hold retained
+skipped|依赖未满足|Skipped
+cancelled|已取消|Cancelled
+completed|已完成|Completed
+fleet_hold_pending|正在验证互锁|Verifying hold
+fleet_held|已保持|Held
+fleet_unlocking|解除待确认|Release pending
+fleet_complete|已解除|Released
+fleet_superseded|已被替代|Superseded
+wait_lease|执行租约|Execution lease
+wait_transaction|持久设备事务|Durable device transaction
+wait_hazard|供电预约|Power reservation
+wait_reservation|优先队列预约|Queued reservation
+why_prerequisite|等待前置任务|Waiting for prerequisites
+why_retry_limit|重试达到上限|Retry limit reached
+why_resource_expired|资源等待已超时|Resource wait expired
+why_uncertain_reset|无法核实复位是否已发送|Reset delivery is uncertain
+why_approval_expired|计划授权已到期|Plan approval expired
+DEPLOYMENT_PROJECT|此运行属于其他项目。|This run belongs to another project.
+DEPLOYMENT_COMMAND|调度器未识别此操作。|The deployment command is unknown.
 search_firmware|按文件名或 SHA-256 筛选|Filter by filename or SHA-256
 compare_images|比较镜像…|Compare images…
 compare_with|与以下镜像比较|Compare with
