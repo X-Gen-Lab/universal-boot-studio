@@ -53,8 +53,8 @@ export UFF_NATIVE_TEST_BINARY="$PWD/../universal-boot/build-native/ports/native/
 QT_QPA_PLATFORM=offscreen python -m pytest -q tests
 ```
 
-设置 `UFF_NATIVE_TEST_BINARY` 后可执行全部 27 项工作台验收测试。未配置参考设备时，依赖它的用例会跳过。
-Set `UFF_NATIVE_TEST_BINARY` to execute all 27 tests. Native-dependent tests skip when the binary is unavailable.
+设置 `UFF_NATIVE_TEST_BINARY` 后可执行全部 30 项工作台验收测试。未配置参考设备时，依赖它的用例会跳过。
+Set `UFF_NATIVE_TEST_BINARY` to execute all 30 tests. Native-dependent tests skip when the binary is unavailable.
 
 [0.1.0 中英文架构、阶段验收与已知边界 / Bilingual architecture and qualification](docs/architecture.html)（下载后用浏览器打开 / Download and open locally.）
 
