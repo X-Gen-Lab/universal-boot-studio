@@ -29,7 +29,7 @@ Build the pinned POSIX Native reference device using CMake 3.22+ and a C compile
 
 ```sh
 git clone https://github.com/X-Gen-Lab/universal-boot.git ../universal-boot
-git -C ../universal-boot checkout --detach c43177ab3271a664ec60bd893aa900c2a59b796b
+git -C ../universal-boot checkout --detach e7a5cf54965edaff3fca5e5f1eb05e7e45a48a8f
 git -C ../universal-boot submodule update --init ext/bearssl
 cmake -S ../universal-boot -B ../universal-boot/build-native -DUFF_BUILD_NATIVE=ON
 cmake --build ../universal-boot/build-native --target uff_native
@@ -37,9 +37,9 @@ uff-studio-demo ./demo
 uff-studio --workspace ./demo/workspace --station ./demo/station.json --native ../universal-boot/build-native/ports/native/uff_native
 ```
 
-在「单设备升级」选择 `power` 和 `power.ufi`，执行预检、核对工位，再开始升级。在「整机发布」选择 `bench.ufr`，可验证先准备全部组件、按依赖激活及全组确认的流程。设备端 APP 确认和镜像身份读回决定升级是否成功。
+在「单设备升级」选择 `power` 和 `power.ufi`，执行预检、核对工位，再开始升级。在「整机发布」选择 `bench.ufr` 并前往「部署调度中心」，预览计划、核对 SHA-256，再确认运行。设备端 APP 确认和镜像身份读回决定升级是否成功。
 
-In **Device update**, select `power` and `power.ufi`, run preflight, confirm the station binding and start the update. In **Fleet releases**, select `bench.ufr` to exercise prepare-all, ordered activation and cohort confirmation. Success requires device-side application confirmation and matching image readback.
+In **Device update**, select `power` and `power.ufi`, run preflight, confirm the station binding and start the update. In **Fleet releases**, select `bench.ufr`, open **Deployment center**, preview the plan and approve its SHA-256 to run it. Success requires device-side application confirmation and matching image readback.
 
 串口工位示例在 [examples/serial](examples/serial/)。实际使用时填写真实设备端点、身份和已配置的验证公钥。Native 文件设备、伪终端和文件型互锁的验证范围有别于物理硬件验收。
 
@@ -79,3 +79,17 @@ Create and switch projects in the Workspace menu. The default project opens the 
 固件制品页可以按文件名或摘要查找镜像，比较两个 UFI1 的版本、清单字段、负载摘要、不同字节数和首个差异偏移。
 
 Filter firmware by name or SHA-256. Compare the version, manifest fields, payload digest, differing byte count and first payload difference of two images.
+
+## 0.3 调度中心 / 0.3 deployment center
+
+Studio 开发版锁定 Host RC5、Tools RC3 和 Core 合成提交。部署页提供依赖图、按目标查看的任务与进度、资源阻塞原因、持有者和执行时间线。计划审批有效期为一小时。运行期间可协作暂停批次或任务，并取消从未派发的任务。恢复时选择原 Run，输入核验依据，由 Host 重新观察设备。运行报告可导出为 JSON。
+
+The development build pins Host RC5, Tools RC3 and a matched Core integration revision. The Deployment center shows the signed plan's graph, per-target progress, resource blockers and attempt timeline. Operators can pause running work, cancel unstarted tasks, resume with reconciliation evidence, and export the run journal. Plan approval is valid for one hour and can be renewed for the same digest.
+
+默认工位库和 Native 互锁文件分别在站点 JSON 所用 Fleet 日志路径后追加 `.sqlite3` 与 `.native-hold.json`。若要接入 Phase 5 CLI 已创建的工位，使用 `--station-store`、`--interlock-file`、`--station-revision` 与 `--deployment-project-id` 指向既有配置。运行期间工作台会禁止切换项目或工位，允许在暂停并保存记录后关闭。
+
+The station database and Native interlock default to the Fleet journal path with `.sqlite3` and `.native-hold.json` suffixes. To resume a Phase 5 CLI deployment, pass its existing `--station-store`, `--interlock-file`, `--station-revision` and `--deployment-project-id`. The workbench holds the project and station binding while its coordinator is active.
+
+调度中心的新设备写入仅在文件型 Native 工位上启用。Windows 验证桌面、项目隔离、双语投影和等待诊断。Linux 与 macOS 另验证实际 C Native 整机调度、任务暂停和同一 Run 的恢复。物理工位、真实供电和独立硬件互锁待 HIL 验收。
+
+Windows exercises the desktop projection, project scope and wait diagnostics. Linux and macOS also exercise staged Native deployment, pause and recovery. Physical safety and power qualification remain pending.
