@@ -26,6 +26,7 @@ tasks_view|任务|Tasks
 dag_view|依赖图|Dependency graph
 resource_waits|资源等待|Resource waits
 timeline|执行时间线|Attempt timeline
+all_resources|所有资源|All resources
 no_attempts|暂无带时间戳的执行记录。|No timestamped attempts yet.
 task_label|任务阶段|Task stage
 transfer|已提交进度|Committed progress

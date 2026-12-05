@@ -72,9 +72,16 @@ class DeploymentsPage(QWidget):
         self.resources = Table(["task_label", "resource_id", "owner", "wait_reason"], text)
         self.graph = PlanGraph(text)
         self.timeline = AttemptTimeline(text)
+        self.timeline_resource = QComboBox()
+        self.timeline_resource.currentIndexChanged.connect(self.render_tables)
+        timeline_panel = QWidget()
+        timeline_layout = QVBoxLayout(timeline_panel)
+        timeline_layout.setContentsMargins(6, 6, 6, 6)
+        timeline_layout.addWidget(self.timeline_resource)
+        timeline_layout.addWidget(self.scroll(self.timeline), 1)
         tabs = QTabWidget()
         for key, page in (("tasks_view", self.table), ("dag_view", self.scroll(self.graph)),
-                          ("resource_waits", self.resources), ("timeline", self.scroll(self.timeline))):
+                          ("resource_waits", self.resources), ("timeline", timeline_panel)):
             index = tabs.addTab(page, "")
             bind(lambda caption, index=index: tabs.setTabText(index, caption), key)
         layout.addWidget(tabs, 1)
@@ -140,6 +147,8 @@ class DeploymentsPage(QWidget):
         plan = self.plan
         self.combo(self.filter, [(self.text("all_targets"), None)] +
                    [(name, name) for name in (plan.release_order if plan else ())])
+        self.combo(self.timeline_resource, [(self.text("all_resources"), None)] +
+                   [(entry.id, entry.id) for entry in (plan.resources if plan else ())])
         if self.frame is not None:
             self.summary.setText(self.text("run_summary").format(
                 run=self.frame.run_id[:12], state=self.text(self.frame.state),
@@ -307,7 +316,11 @@ class DeploymentsPage(QWidget):
             self.graph.show_plan(plan, states)
         else:
             self.graph.clear()
-        self.timeline.show_intervals(frame.intervals if frame else (), {row["id"] for row in rows})
+        resource = self.timeline_resource.currentData()
+        visible = {row["id"] for row in rows}
+        if plan and resource:
+            visible &= {task.id for task in plan.tasks if any(claim.resource_id == resource for claim in task.claims)}
+        self.timeline.show_intervals(frame.intervals if frame else (), visible)
         self.update_controls()
 
     def condition(self, task_id, state):

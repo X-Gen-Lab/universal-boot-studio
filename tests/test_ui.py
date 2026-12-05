@@ -239,6 +239,10 @@ def test_deployment_center_native_runs_reopens_and_exports(native, monkeypatch):
     assert page.frame.fleet == "COMPLETE"
     assert page.frame.cursor > 20
     assert page.timeline.rows
+    resource = next(entry.id for entry in plan.resources if entry.id.startswith("native/"))
+    page.timeline_resource.setCurrentIndex(page.timeline_resource.findData(resource))
+    allowed = {task.id for task in plan.tasks if any(claim.resource_id == resource for claim in task.claims)}
+    assert page.timeline.rows and {row[0] for row in page.timeline.rows} <= allowed
     assert page.frame.progress["power"][0] == page.frame.progress["power"][1]
     run_id = page.frame.run_id
     window.close()

@@ -14,6 +14,10 @@ class PlanGraph(QWidget):
         self.tasks, self.points, self.states = (), {}, {}
 
     def show_plan(self, plan, states):
+        self.states = states
+        if self.tasks == plan.tasks:
+            self.update()
+            return
         self.tasks = plan.tasks
         self.points = {}
         graph = {task.id: [dep.task_id for dep in task.dependencies] for task in self.tasks}
@@ -24,7 +28,6 @@ class PlanGraph(QWidget):
             levels[task_id], rows[level] = level, slot + 1
             self.points[task_id] = QRectF(18 + level * 184, 18 + slot * 70, 154, 52)
         self.setMinimumSize(12 + (max(rows, default=0) + 1) * 184, 18 + max(rows.values(), default=1) * 70)
-        self.states = states
         self.update()
 
     def clear(self):

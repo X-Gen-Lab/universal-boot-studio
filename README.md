@@ -82,9 +82,9 @@ Filter firmware by name or SHA-256. Compare the version, manifest fields, payloa
 
 ## 0.3 调度中心 / 0.3 deployment center
 
-Studio 开发版锁定 Host RC5、Tools RC3 和 Core 合成提交。部署页提供依赖图、按目标查看的任务与进度、资源阻塞原因、持有者和执行时间线。计划审批有效期为一小时。运行期间可协作暂停批次或任务，并取消从未派发的任务。恢复时选择原 Run，输入核验依据，由 Host 重新观察设备。运行报告可导出为 JSON。
+Studio 开发版锁定 Host RC5、Tools RC3 和 Core 合成提交。部署页提供依赖图、按目标查看的任务与进度、资源阻塞原因、持有者和可按资源筛选的执行时间线。计划审批有效期为一小时。运行期间可协作暂停批次或任务，并取消从未派发的任务。恢复时选择原 Run，输入核验依据，由 Host 重新观察设备。运行报告可导出为 JSON。
 
-The development build pins Host RC5, Tools RC3 and a matched Core integration revision. The Deployment center shows the signed plan's graph, per-target progress, resource blockers and attempt timeline. Operators can pause running work, cancel unstarted tasks, resume with reconciliation evidence, and export the run journal. Plan approval is valid for one hour and can be renewed for the same digest.
+The development build pins Host RC5, Tools RC3 and a matched Core integration revision. The Deployment center shows the signed plan's graph, per-target progress, resource blockers and a resource-filtered attempt timeline. Operators can pause running work, cancel unstarted tasks, resume with reconciliation evidence, and export the run journal. Plan approval is valid for one hour and can be renewed for the same digest.
 
 默认工位库和 Native 互锁文件分别在站点 JSON 所用 Fleet 日志路径后追加 `.sqlite3` 与 `.native-hold.json`。若要接入 Phase 5 CLI 已创建的工位，使用 `--station-store`、`--interlock-file`、`--station-revision` 与 `--deployment-project-id` 指向既有配置。运行期间工作台会禁止切换项目或工位，允许在暂停并保存记录后关闭。
 
