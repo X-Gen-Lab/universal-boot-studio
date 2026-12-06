@@ -1,6 +1,10 @@
 """Stable machine codes stay in reports. Human-facing strings switch live."""
 
 ROWS = """
+deployment_devices|设备进度|Device progress
+device_phase|最近读回阶段|Last observed phase
+app_confirmation|APP 确认|APP confirmation
+verified_readback|已确认并回读|Confirmed and read back
 review_deployment|审查部署|Review deployment
 review_targets|1 · 工位与设备绑定|1 · Station and device binding
 review_artifacts|2 · 签名制品|2 · Signed artifacts

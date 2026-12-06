@@ -211,7 +211,7 @@ def test_deployment_center_filters_projects_and_localizes_resource_wait(bench, m
 
 def test_deployment_center_native_runs_reopens_and_exports(native, monkeypatch):
     import json
-    from PySide6.QtWidgets import QFileDialog, QInputDialog
+    from PySide6.QtWidgets import QFileDialog
     from uff_host.deployment.models import RunState
 
     root, service = native
@@ -243,6 +243,8 @@ def test_deployment_center_native_runs_reopens_and_exports(native, monkeypatch):
     allowed = {task.id for task in plan.tasks if any(claim.resource_id == resource for claim in task.claims)}
     assert page.timeline.rows and {row[0] for row in page.timeline.rows} <= allowed
     assert page.frame.progress["power"][0] == page.frame.progress["power"][1]
+    assert page.frame.confirmed == {"power", "chassis"}
+    assert page.frame.received["power"] == page.frame.progress["power"][1]
     run_id = page.frame.run_id
     window.close()
     window.deleteLater()
@@ -268,7 +270,6 @@ def test_deployment_center_native_runs_reopens_and_exports(native, monkeypatch):
 
 
 def test_deployment_center_native_pauses_and_resumes_same_run(native, monkeypatch):
-    from PySide6.QtWidgets import QInputDialog
     from uff_host.deployment.models import RunState, TaskState
     from uff_host.update import Client, TransferPaused
 

@@ -70,6 +70,7 @@ class DeploymentsPage(QWidget):
         self.table = Table(["task_label", "target", "state", "transfer", "task_dependencies", "task_condition"], text)
         self.table.selectionModel().currentChanged.connect(self.update_controls)
 
+        self.devices = Table(["target", "received", "committed", "device_phase", "app_confirmation"], text)
         self.resources = Table(["task_label", "resource_id", "owner", "wait_reason"], text)
         self.graph = PlanGraph(text)
         self.timeline = AttemptTimeline(text)
@@ -81,7 +82,7 @@ class DeploymentsPage(QWidget):
         timeline_layout.addWidget(self.timeline_resource)
         timeline_layout.addWidget(self.scroll(self.timeline), 1)
         tabs = QTabWidget()
-        for key, page in (("tasks_view", self.table), ("dag_view", self.scroll(self.graph)),
+        for key, page in (("deployment_devices", self.devices), ("tasks_view", self.table), ("dag_view", self.scroll(self.graph)),
                           ("resource_waits", self.resources), ("timeline", timeline_panel)):
             index = tabs.addTab(page, "")
             bind(lambda caption, index=index: tabs.setTabText(index, caption), key)
@@ -316,6 +317,22 @@ class DeploymentsPage(QWidget):
                 if row["id"] == selection["id"]:
                     self.table.selectRow(row_index)
                     break
+        devices = []
+        if plan:
+            for job in plan.jobs:
+                if target_filter and target_filter != job.id:
+                    continue
+                progress = frame.progress.get(job.id) if frame else None
+                received = frame.received.get(job.id) if frame else None
+                phase = frame.observations.get(job.id, {}).get("phase") if frame else None
+                total = progress[1] if progress else 0
+                devices.append(dict(target=job.id,
+                                    received=f"{received:,} / {total:,} B" if received is not None else "—",
+                                    committed=f"{progress[0]:,} / {total:,} B" if progress else "—",
+                                    device_phase=self.text(phase) if phase else "—",
+                                    app_confirmation=self.text("verified_readback")
+                                    if frame and job.id in frame.confirmed else "—"))
+        self.devices.replace(devices)
         self.resources.replace(waits)
         if plan:
             self.graph.show_plan(plan, states)

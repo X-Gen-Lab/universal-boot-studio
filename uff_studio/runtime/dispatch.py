@@ -73,6 +73,9 @@ class RunProjection:
     notes: dict = field(default_factory=dict)
     attempts: set = field(default_factory=set)
     intervals: dict = field(default_factory=dict)
+    received: dict = field(default_factory=dict)
+    observations: dict = field(default_factory=dict)
+    confirmed: set = field(default_factory=set)
 
     def apply(self, events):
         for event in events:
@@ -87,9 +90,16 @@ class RunProjection:
         data = event.payload
         if event.kind == "device_progress" and event.job_id and data["total"]:
             self.progress[event.job_id] = (data["committed"], data["total"])
+            self.received[event.job_id] = data["received"]
+        elif event.kind == "device_observation" and event.job_id:
+            self.observations[event.job_id] = data
+            if data.get("phase") == "READY" and data.get("total") and any(
+                    spec.id == event.job_id and spec.manifest_digest == data.get("manifest_digest")
+                    for spec in self.plan.jobs):
+                self.progress[event.job_id] = (data["committed"], data["total"])
+                self.received[event.job_id] = data["received"]
         elif event.kind == "device_verified" and event.job_id:
-            _, total = self.progress.get(event.job_id, (0, 1))
-            self.progress[event.job_id] = (total, total)
+            self.confirmed.add(event.job_id)
         elif event.kind == "resource_wait":
             self.waits[event.task_id] = data["blockers"]
         elif event.kind == "task_state":
@@ -110,7 +120,7 @@ class RunProjection:
             self.plan, self.run_id, run.state, NativeFleetExecutor.release_state(store, self.run_id),
             store.approval(self.run_id).expires_at, store.task_states(self.run_id), self.cursor,
             dict(self.progress), dict(self.waits), dict(self.notes), frozenset(self.attempts),
-            tuple(self.intervals.values()),
+            tuple(self.intervals.values()), dict(self.received), dict(self.observations), frozenset(self.confirmed),
         )
 
 
@@ -128,6 +138,9 @@ class RunFrame:
     notes: dict
     attempts: frozenset
     intervals: tuple
+    received: dict = field(default_factory=dict)
+    observations: dict = field(default_factory=dict)
+    confirmed: frozenset = frozenset()
 
 
 class DispatchSession:
