@@ -40,6 +40,7 @@ from .i18n import CAT, tr
 from .projects import Projects
 from .release_editor import ReleaseEditor
 from .pages.deployments import DeploymentsPage
+from .pages.deployment_review import DeploymentReview, single_review
 from .runtime.dispatch import DispatchContext
 from .service import Services
 from .shell import build_shell, add_page
@@ -236,8 +237,8 @@ class Window(QMainWindow):
         self.row(
             l,
             self.button("preflight", self.preflight),
-            self.button("start", lambda: self.run_update("start"), True),
-            self.button("resume_action", lambda: self.run_update("resume")),
+            self.button("start", lambda: self.review_update("start"), True),
+            self.button("resume_action", lambda: self.review_update("resume")),
         )
         for key in ("received", "committed"):
             bar = QProgressBar()
@@ -801,6 +802,19 @@ class Window(QMainWindow):
         box.setDefaultButton(back)
         box.exec()
         return box.clickedButton() is yes
+
+    def review_update(self, operation):
+        if not self.prechecked:
+            self.statusBar().showMessage(self.t("preflight"), 8000)
+            return
+        job = self.pending.currentData() if operation == "resume" else None
+        if operation == "resume" and not job:
+            self.error(Rejected("NO_JOB"))
+            return
+        review = DeploymentReview(self.t, single_review(self.prechecked, operation, job),
+                                  ask_operator=False, parent=self)
+        if review.exec() == QDialog.Accepted:
+            self.run_update(operation)
 
     def run_update(self, op):
         if not self.prechecked:

@@ -1,6 +1,14 @@
 """Stable machine codes stay in reports. Human-facing strings switch live."""
 
 ROWS = """
+review_deployment|审查部署|Review deployment
+review_targets|1 · 工位与设备绑定|1 · Station and device binding
+review_artifacts|2 · 签名制品|2 · Signed artifacts
+review_preflight|3 · 预检结果|3 · Preflight results
+review_plan|4 · 执行计划|4 · Execution plan
+review_approval|5 · 确认|5 · Approval
+approve_review|我已核对工位、设备和制品，并批准上述部署。|I reviewed the station, devices and artifacts and approve this deployment.
+approve_plan|批准并提交|Approve and submit
 build_source|从所选原始固件构建…|Build from selected source…
 artifact_overview|制品概览|Artifact overview
 payload_preview|负载预览（前 256 字节）|Payload preview (first 256 bytes)

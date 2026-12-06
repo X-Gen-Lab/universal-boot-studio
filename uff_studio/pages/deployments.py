@@ -18,6 +18,7 @@ from ..runtime.dispatch import (
     CHANGING, RESUMABLE, RUNNING, UNSTARTED, Command, DispatchSession, RunProjection,
 )
 from ..widgets import Table
+from .deployment_review import DeploymentReview, fleet_review
 
 
 class DeploymentsPage(QWidget):
@@ -187,11 +188,15 @@ class DeploymentsPage(QWidget):
 
     def approve_selected(self):
         plan = self.preview
-        if plan is None or not self.confirm("approve_plan_prompt"):
+        if plan is None:
             return
-        operator = self.operator()
-        if operator:
+        operator = self.review(plan)
+        if operator and self.preview is plan:
             self._start_session(plan=plan, operator=operator)
+
+    def review(self, plan):
+        wizard = DeploymentReview(self.text, fleet_review(plan), ask_operator=True, parent=self)
+        return wizard.operator.text().strip() if wizard.exec() else ""
 
     def operator(self):
         operator, ok = QInputDialog.getText(self, self.text("operator"), self.text("operator_id"))

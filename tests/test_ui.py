@@ -231,8 +231,7 @@ def test_deployment_center_native_runs_reopens_and_exports(native, monkeypatch):
     assert (plan.project_id, plan.station_revision) == ("phase5-workspace", 2)
     assert plan.digest in page.summary.text()
     assert page.graph.points["power/prepare"].x() < page.graph.points["power/activate"].x()
-    monkeypatch.setattr(page, "confirm", lambda _key: True)
-    monkeypatch.setattr(QInputDialog, "getText", lambda *args: ("operator", True))
+    monkeypatch.setattr(page, "review", lambda _plan: "operator")
     page.start.click()
     wait(app, window)
     assert page.frame.state == RunState.COMPLETED
@@ -280,8 +279,7 @@ def test_deployment_center_native_pauses_and_resumes_same_run(native, monkeypatc
     window.nav.setCurrentRow(window.pages.index("deployments"))
     page.inspect.click()
     wait(app, window)
-    monkeypatch.setattr(page, "confirm", lambda _key: True)
-    monkeypatch.setattr(QInputDialog, "getText", lambda *args: ("operator", True))
+    monkeypatch.setattr(page, "review", lambda _plan: "operator")
     original = Client.prepare
     holding = True
 
