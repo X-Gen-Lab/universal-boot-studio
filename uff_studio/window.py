@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import sys
 
-from PySide6.QtCore import QByteArray, Qt, Slot
+from PySide6.QtCore import QByteArray, Qt, Slot, QTimer
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -28,7 +28,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from uff_host.api import DeviceError, Endpoint, Rejected, Station, query, resource_lock
+from uff_host.api import DeviceError, Rejected, Station
+from .application.devices import conflicting_targets, inspect_serial, scan, serial_ports
+from .pages.devices import DeviceCenter
 from .pages.boards import BoardsPage
 from .pages.history import HistoryPage
 from .pages.firmware import FirmwarePage
@@ -184,12 +186,13 @@ class Window(QMainWindow):
     def make_devices(self, layout):
         self.device_tabs = QTabWidget()
         layout.addWidget(self.device_tabs, 1)
-        inventory = QWidget()
-        content = QVBoxLayout(inventory)
-        self.endpoints = Table(["target", "kind", "address", "state"], self.t)
-        self.row(content, self.button("choose_station", self.load_station), self.button("probe", self.probe, True))
-        content.addWidget(self.endpoints, 1)
-        self.add_tab(self.device_tabs, inventory, "devices")
+        self.device_center = DeviceCenter(self.t, self.textbind, self.button, self.load_station,
+                                          self.probe, self.probe_all, self.details)
+        self.endpoints = self.device_center.endpoints
+        self.add_tab(self.device_tabs, self.device_center, "devices")
+        freshness = QTimer(self.device_center)
+        freshness.timeout.connect(self.device_center.refresh)
+        freshness.start(1000)
         board = QWidget()
         self.make_boards(QVBoxLayout(board))
         self.add_tab(self.device_tabs, board, "boards")
@@ -302,7 +305,11 @@ class Window(QMainWindow):
             return
         page, data = value
         self.open_page(page)
-        self.details(data)
+        if page == "devices":
+            self.open_page("devices", 0)
+            self.device_center.target(data["target"])
+        else:
+            self.details(data)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -337,6 +344,7 @@ class Window(QMainWindow):
         self.render_details()
         self.show_logs()
         self.deployments_page.translate()
+        self.device_center.refresh()
         self.update_fleet_action()
         self.render_objects()
 
@@ -499,7 +507,7 @@ class Window(QMainWindow):
             binding = (*binding[:3], None)
         self.deployments_page.configure(DispatchContext.from_station(self.ws, station, binding), release_artifacts)
         self.update_fleet_action()
-        self.endpoints.replace([dict(target=n, kind=e.kind, address=e.address) for n, e in endpoints.items()])
+        self.device_center.configure(station)
         self.combo(self.target, [(n, n) for n in endpoints])
         self.combo(
             self.image,
@@ -677,29 +685,30 @@ class Window(QMainWindow):
     def probe(self):
         row = self.selected(self.endpoints)
         if row:
+            self.observe_targets((row["target"],))
 
-            def read(_):
-                with self.s.station.session(row["target"]) as c:
-                    return query(c)
+    def probe_all(self):
+        if self.s.station is not None:
+            self.observe_targets(tuple(self.s.station.endpoints))
 
-            self.launch(read)
+    def observe_targets(self, targets):
+        station = self.s.require_station()
+
+        def project(samples):
+            self.device_center.apply(station, samples)
+            if self.prechecked and any(
+                    row.target == self.prechecked["target"] and row.phase != "device_online" for row in samples):
+                self.clear_preflight()
+
+        self.launch(lambda _: scan(station, targets), project)
 
     def list_ports(self):
-        from serial.tools.list_ports import comports
-
-        self.launch(
-            lambda _: [p.device for p in comports()],
-            lambda ports: self.combo(self.port, [(p, p) for p in ports]),
-        )
+        self.launch(lambda _: serial_ports(),
+                    lambda ports: self.combo(self.port, [(p, p) for p in ports]))
 
     def probe_serial(self):
-        endpoint = Endpoint("serial", self.port.currentText().strip(), {"baud": int(self.baud.currentText())})
-
-        def read(_):
-            with resource_lock(endpoint.resource()), endpoint.connect() as client:
-                return query(client)
-
-        self.launch(read)
+        port, baud = self.port.currentText().strip(), int(self.baud.currentText())
+        self.launch(lambda _: inspect_serial(port, baud))
 
     def clear_preflight(self):
         self.prechecked = None
@@ -721,6 +730,9 @@ class Window(QMainWindow):
         target, digest = self.target.currentData(), self.image.currentData()
         if not target or not digest:
             self.error(Rejected("STATION" if not target else "FORMAT"))
+            return
+        if self.s.station is not None and target in conflicting_targets(self.s.station):
+            self.error(Rejected("DEVICE_ENDPOINT_CONFLICT"))
             return
         self.clear_preflight()
 

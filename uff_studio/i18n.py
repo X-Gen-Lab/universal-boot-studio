@@ -4,6 +4,32 @@ ROWS = """
 objects|对象导航|Objects
 object_search|搜索设备、制品或任务|Search devices, artifacts or jobs
 diagnostics|诊断中心|Diagnostics
+probe_all|读取全部注册目标|Query registered targets
+device_overview|设备概览|Device overview
+live_slots|设备读回槽位|Device slot readback
+device_transaction|当前事务|Device transaction
+device_security|安全状态|Security state
+device_choose|选择注册目标查看详细信息。|Select a registered target to inspect it.
+device_live_evidence|显示最近 30 秒内的设备读回。|Device readback is less than 30 seconds old.
+device_cached_evidence|显示最后一次观测，当前设备状态未确认。|Last observed evidence. Current device state is unverified.
+device_no_evidence|已载入配置。尚无设备读回。|Configuration loaded. Device readback is unavailable.
+device_online|● 已读回|● Observed
+device_offline|○ 失联|○ Unreachable
+device_unknown|○ 未读取|○ Unobserved
+device_stale|◷ 观测过期|◷ Observation stale
+device_busy|◷ 资源忙|◷ Resource busy
+device_conflict|⚠ 绑定冲突|⚠ Binding conflict
+observed_at|观测时间 UTC|Observed at UTC
+uid|设备 UID|Device UID
+uid_unavailable|当前设备协议未提供唯一 UID|Unique UID unavailable from the device protocol
+running_version|已确认运行版本|Confirmed version
+registered_target|注册配置|Registered configuration
+connection_state|连接状态|Connection state
+observation_scope|读回范围|Readback scope
+field|字段|Field
+value|值|Value
+DEVICE_ENDPOINT_CONFLICT|多个逻辑目标指向同一通信端点。|Multiple logical targets select the same communication endpoint.
+DEVICE_IDENTITY_MISMATCH|设备读回身份不符合工位策略。|The observed identity disagrees with the station policy.
 fleet_tab|整机部署|Fleet deployment
 deployments|部署中心|Deployment center
 native_dispatch_unsupported|Windows 可查看调度界面。Native 设备执行在 Linux 或 macOS 上运行。|Windows supports the deployment views. Native execution runs on Linux or macOS.
