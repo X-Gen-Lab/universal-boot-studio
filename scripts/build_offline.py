@@ -3,6 +3,7 @@
 import argparse
 from hashlib import file_digest
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -26,6 +27,9 @@ def main():
     output = args.destination.resolve()
     output.mkdir(parents=True, exist_ok=True)
     lock = json.loads((root / "sdk-lock.json").read_bytes())
+    commit, timestamp = subprocess.check_output(
+        ["git", "-C", str(root), "show", "-s", "--format=%H %ct", "HEAD"], text=True
+    ).split()
     wheels = [args.sdk_dir.resolve() / lock[name]["wheel"] for name in ("host", "tools")]
     for name, wheel in zip(("host", "tools"), wheels, strict=True):
         if wheel_hash(wheel) != lock[name]["sha256"]:
@@ -36,12 +40,13 @@ def main():
         wheelhouse = bundle / "wheels"
         wheelhouse.mkdir(parents=True)
         local = Path(temp) / "local"
-        subprocess.run([*pip, "wheel", "--no-deps", "-w", str(local), str(root)], check=True)
+        subprocess.run([*pip, "wheel", "--no-deps", "-w", str(local), str(root)],
+                       env={**os.environ, "SOURCE_DATE_EPOCH": timestamp}, check=True)
         studio, = local.glob("*.whl")
         subprocess.run([*pip, "download", "--only-binary=:all:", "-d", str(wheelhouse),
                         str(studio), *map(str, wheels)], check=True)
         target = runtime()
-        manifest = dict(schema=1, runtime=target, studio=lock["studio"], sdk_lock=lock,
+        manifest = dict(schema=1, runtime=target, studio=lock["studio"], commit=commit, sdk_lock=lock,
                         wheels={p.name: wheel_hash(p) for p in sorted(wheelhouse.glob("*.whl"))})
         (bundle / "bundle.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         shutil.copyfile(root / "scripts/install_offline.py", bundle / "install.py")

@@ -1,6 +1,6 @@
 # 交付验收 / Workbench qualification
 
-本分支基于 Studio `5fc419b`，依赖 Host RC5、Tools RC3 与 `sdk-lock.json` 中的 Core Native。Studio 管理工作空间、操作输入、呈现和报告。Tools 验证 UFI/UFR，Host 管理计划、写入、资源和恢复，设备提供实际状态与确认。开发版本保持 `0.3.0.dev0`，各里程碑编号用于工作跟踪。
+本分支基于 Studio `5fc419b`，依赖 Host RC5、Tools RC3 与 `sdk-lock.json` 中的 Core Native。Studio 管理工作空间、操作输入、呈现和报告。Tools 验证 UFI/UFR，Host 管理计划、写入、资源和恢复，设备提供实际状态与确认。软件候选版本为 `0.3.0rc1`，各里程碑编号用于工作跟踪。
 
 This branch builds on Studio `5fc419b` and uses the Host RC5, Tools RC3 and Core Native revisions pinned in `sdk-lock.json`. The Studio owns the workspace and presentation, Tools authenticates artifacts, Host controls deployment and recovery, and the device supplies observed state. Milestone numbers track work on the development branch.
 

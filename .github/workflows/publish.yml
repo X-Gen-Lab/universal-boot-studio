@@ -59,8 +59,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'qualification-*' --dir junit
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'offline-*' --dir offline
           python scripts/release_receipt.py "$TAG" "$RUN_ID" "$GITHUB_REPOSITORY"
       - name: Publish immutable release files
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$TAG" dist/* --verify-tag --title "Universal Boot Studio ${TAG#v}" --notes-file release-notes.md
+        shell: bash
+        run: |
+          options=()
+          if [[ "$TAG" == *-rc.* ]]; then
+            options+=(--prerelease --latest=false)
+          fi
+          gh release create "$TAG" dist/* --verify-tag --title "Universal Boot Studio ${TAG#v}" \
+            --notes-file release-notes.md "${options[@]}"
