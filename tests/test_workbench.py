@@ -151,3 +151,46 @@ def test_deployment_review_requires_final_approval_and_operator():
     assert wizard.button(QWizard.FinishButton).isEnabled()
     assert wizard.validateCurrentPage()
     wizard.close()
+
+
+def test_candidate_release_binds_offline_assets_to_source_and_sdk_lock(tmp_path):
+    from hashlib import sha256
+    import json
+    from zipfile import ZipFile
+
+    import pytest
+    from scripts.release_receipt import collect_offline, release_tag
+
+    assert release_tag("0.3.0rc1") == "v0.3.0-rc.1"
+    assert release_tag("0.1.1") == "v0.1.1"
+    with pytest.raises(ValueError):
+        release_tag("0.3.0.dev0")
+    wheels = {"universal_boot_studio-0.3.0rc1-py3-none-any.whl": b"studio",
+              "host-locked.whl": b"host", "tools-locked.whl": b"tools"}
+    digests = {name: sha256(content).hexdigest() for name, content in wheels.items()}
+    lock = {"studio": "0.3.0rc1",
+            "host": {"wheel": "host-locked.whl", "sha256": digests["host-locked.whl"]},
+            "tools": {"wheel": "tools-locked.whl", "sha256": digests["tools-locked.whl"]}}
+    folder = tmp_path / "offline"
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    for runner, platform in (("ubuntu-24.04", "linux"), ("macos-latest", "darwin"), ("windows-latest", "win32")):
+        archive = folder / f"offline-{runner}-py3.11" / f"uff-studio-{platform}.zip"
+        archive.parent.mkdir(parents=True)
+        with ZipFile(archive, "w") as bundle:
+            bundle.writestr("bundle.json", json.dumps(
+                dict(schema=1, studio=lock["studio"], commit="a" * 40, sdk_lock=lock, wheels=digests,
+                     runtime=dict(platform=platform, python=[3, 11], implementation="CPython"))))
+            bundle.writestr("README.md", "Install")
+            bundle.writestr("install.py", "")
+            bundle.writestr("wheels/", "")
+            for name, wheel in wheels.items():
+                bundle.writestr("wheels/" + name, wheel)
+        archive.with_suffix(".zip.sha256").write_text(
+            f"{sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n"
+        )
+    with pytest.raises(ValueError, match="does not match the release"):
+        collect_offline(folder, dist, lock, "b" * 40)
+    assets = collect_offline(folder, dist, lock, "a" * 40)
+    assert {item["runtime"]["platform"] for item in assets} == {"linux", "darwin", "win32"}
+    assert len(list(dist.glob("*.zip"))) == 3
