@@ -1,11 +1,14 @@
 """Compose UFR1 member dependencies from content-addressed workspace images."""
 
 import json
+from pathlib import Path
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
+    QFileDialog,
+    QMessageBox,
     QHBoxLayout,
     QHeaderView,
     QLineEdit,
@@ -14,6 +17,7 @@ from PySide6.QtWidgets import (
     QTableWidgetItem,
     QVBoxLayout,
 )
+from .files import write_atomic
 from .widgets import picker
 
 
@@ -48,7 +52,8 @@ class ReleaseEditor(QDialog):
         self.members.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         layout.addWidget(self.members)
         row = QHBoxLayout()
-        for k, fn in (("add_member", self.add_row), ("remove_member", self.remove_row)):
+        for k, fn in (("add_member", self.add_row), ("remove_member", self.remove_row),
+                      ("open_draft", self.open_draft), ("save_draft", self.save_draft)):
             button = QPushButton(text(k))
             button.clicked.connect(fn)
             row.addWidget(button)
@@ -61,6 +66,60 @@ class ReleaseEditor(QDialog):
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
         self.add_row()
+
+    def open_draft(self):
+        path, _ = QFileDialog.getOpenFileName(self, self.t("open_draft"), "", "*.json")
+        if not path:
+            return
+        try:
+            with Path(path).open("rb") as stream:
+                draft = json.loads(stream.read(65537))
+            spec, key_id = self.validate_draft(draft)
+        except (OSError, TypeError, KeyError, ValueError):
+            QMessageBox.warning(self, self.t("open_draft"), self.t("RELEASE_DRAFT"))
+            return
+        self.fleet.setText(spec["fleet"])
+        self.version.setText(spec["version"])
+        self.sequence.setText(str(spec["sequence"]))
+        self.key_id.setText(str(key_id))
+        self.members.setRowCount(0)
+        for index, item in enumerate(spec["components"]):
+            self.add_row()
+            self.members.cellWidget(index, 0).setCurrentText(item["name"])
+            images = self.members.cellWidget(index, 1)
+            images.setCurrentIndex(images.findData(item["digest"]))
+            self.members.item(index, 2).setText(json.dumps(item["requires"]))
+            self.members.cellWidget(index, 3).setCurrentText(item["encoding"]["compression"])
+
+    def validate_draft(self, draft):
+        if draft["schema"] != 1:
+            raise ValueError("RELEASE_DRAFT")
+        spec, key_id = draft["spec"], draft["key_id"]
+        if not isinstance(spec["fleet"], str) or not isinstance(spec["version"], str):
+            raise ValueError("RELEASE_DRAFT")
+        if type(spec["sequence"]) is not int or type(key_id) is not int:
+            raise ValueError("RELEASE_DRAFT")
+        items = spec["components"]
+        available = {row["digest"] for row in self.images}
+        if not isinstance(items, list) or len(items) > len(self.targets):
+            raise ValueError("RELEASE_DRAFT")
+        for item in items:
+            if (item["name"] not in self.targets or item["digest"] not in available
+                    or not isinstance(item["requires"], dict)
+                    or item["encoding"]["compression"] not in {"none", "zlib"}):
+                raise ValueError("RELEASE_DRAFT")
+        return spec, key_id
+
+    def save_draft(self):
+        try:
+            spec, key_id, _ = self.values()
+            draft = {"schema": 1, "spec": spec, "key_id": key_id}
+            self.validate_draft(draft)
+            path, _ = QFileDialog.getSaveFileName(self, self.t("save_draft"), "", "*.json")
+            if path:
+                write_atomic(Path(path), json.dumps(draft, indent=2).encode("utf-8"))
+        except (OSError, TypeError, KeyError, ValueError):
+            QMessageBox.warning(self, self.t("save_draft"), self.t("RELEASE_DRAFT"))
 
     def add_row(self):
         n = self.members.rowCount()

@@ -1,6 +1,15 @@
 """Stable machine codes stay in reports. Human-facing strings switch live."""
 
 ROWS = """
+build_source|从所选原始固件构建…|Build from selected source…
+artifact_overview|制品概览|Artifact overview
+payload_preview|负载预览（前 256 字节）|Payload preview (first 256 bytes)
+signed_dependencies|签名组件与依赖|Signed components and dependencies
+release_verified|发布签名及组件验证通过|Release signature and members verified
+open_draft|打开发布草稿…|Open release draft…
+save_draft|保存发布草稿…|Save release draft…
+export_manifest|导出已验证清单…|Export verified manifest…
+RELEASE_DRAFT|草稿格式无效，或引用了此项目中缺失的目标或镜像。|Invalid draft or an unavailable target or image in this project.
 objects|对象导航|Objects
 object_search|搜索设备、制品或任务|Search devices, artifacts or jobs
 diagnostics|诊断中心|Diagnostics

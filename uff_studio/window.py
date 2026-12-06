@@ -34,6 +34,7 @@ from .pages.devices import DeviceCenter
 from .pages.boards import BoardsPage
 from .pages.history import HistoryPage
 from .pages.firmware import FirmwarePage
+from .pages.artifact_details import ArtifactDetails
 from .runtime.task_controller import TaskController
 from .i18n import CAT, tr
 from .projects import Projects
@@ -164,7 +165,7 @@ class Window(QMainWindow):
     def make_firmware(self, l):
         self.firmware_page = FirmwarePage(self.t, self.textbind, self.button, lambda: self.s, self.launch,
                                           self.build_dialog, self.import_dialog, self.artifact_view,
-                                          self.export_artifact)
+                                          self.export_artifact, self.source_builder)
         l.addWidget(self.firmware_page)
 
     def make_release_page(self, l):
@@ -177,11 +178,15 @@ class Window(QMainWindow):
         )
         self.releases = Table(["name", "size", "digest"], self.t)
         l.addWidget(self.releases, 1)
+        self.release_evidence = ArtifactDetails(self.t, self.textbind, release=True)
+        l.addWidget(self.release_evidence, 2)
+        self.releases.selectionModel().currentChanged.connect(lambda *_: self.release_evidence.clear_evidence())
         self.fleet_bind = QCheckBox()
         self.textbind(self.fleet_bind.setText, "fleet_ack")
         l.addWidget(self.fleet_bind)
         self.fleet_action = self.button("fleet_run", self.run_fleet)
-        self.row(l, self.button("verify_release", self.release_view), self.fleet_action)
+        self.row(l, self.button("verify_release", self.release_view),
+                 self.button("export_manifest", self.export_manifest), self.fleet_action)
 
     def make_devices(self, layout):
         self.device_tabs = QTabWidget()
@@ -474,6 +479,7 @@ class Window(QMainWindow):
 
     def refresh(self):
         arts = self.ws.artifacts()
+        sources = self.ws.sources()
         jobs = [dict(r, job=r["id"], target=json.loads(r["plan"])["target"]) for r in self.ws.jobs()]
         pending = [
             j for j in jobs if j["state"] not in {"success", "failed", "aborted", "rolled_back", "recovery"}
@@ -500,8 +506,10 @@ class Window(QMainWindow):
         self.history_page.table.replace(jobs)
         self.library.replace(arts[:8])
         self.firmware_page.set_images(arts)
+        self.firmware_page.set_sources(sources)
         release_artifacts = [a for a in arts if a["kind"] == "ufr"]
-        self.releases.replace(release_artifacts)
+        if release_artifacts != self.releases.records.rows:
+            self.releases.replace(release_artifacts)
         binding = self.deployment_binding if station and station.config_path == self.deployment_station else None
         if binding and self.ws.root != self.deployment_workspace:
             binding = (*binding[:3], None)
@@ -596,16 +604,27 @@ class Window(QMainWindow):
                 self.error(exc)
 
     def import_dialog(self):
-        p, _ = QFileDialog.getOpenFileName(self, self.t("import"), "", "*.ufi *.ufr")
+        p, _ = QFileDialog.getOpenFileName(
+            self, self.t("import"), "", "*.ufi *.ufr *.bin *.hex *.ihex *.elf *.axf"
+        )
         if p:
-            self.launch(lambda _: {"digest": self.s.import_artifact(p)})
+            importer = self.s.import_artifact if Path(p).suffix.lower() in {".ufi", ".ufr"} else self.ws.import_source
+            self.launch(lambda _: {"digest": importer(p)})
 
-    def build_dialog(self):
-        dlg = Builder(self.t, self)
+    def source_builder(self, source):
+        if source is None:
+            self.statusBar().showMessage(self.t("select"), 5000)
+            return
+        self.build_dialog(source)
+
+    def build_dialog(self, source=None):
+        dlg = Builder(self.t, self, source_name=source["name"] if source else None)
         if dlg.exec() == QDialog.Accepted:
             try:
                 args = dlg.values()
-                self.launch(lambda _: {"digest": self.s.build(*args)})
+                build = ((lambda: self.s.build_source(source, *args[1:])) if source
+                         else (lambda: self.s.build(*args)))
+                self.launch(lambda _: {"digest": build()})
             except ValueError as exc:
                 self.error(exc)
 
@@ -617,7 +636,11 @@ class Window(QMainWindow):
                 pub, _ = QFileDialog.getOpenFileName(self, self.t("public"))
                 if not pub:
                     return
-            self.launch(lambda _: self.s.inspect(row["digest"], "ufi", pub))
+            def show(data):
+                if self.firmware_page.table.chosen() == row:
+                    self.firmware_page.evidence.show_data(row, data)
+                self.details(data)
+            self.launch(lambda _: self.s.firmware_details(row["digest"], pub), show)
 
     def export_artifact(self):
         row = self.selected(self.firmware_page.table)
@@ -662,7 +685,31 @@ class Window(QMainWindow):
     def release_view(self):
         row = self.selected(self.releases)
         if row:
-            self.launch(lambda _: self.s.inspect(row["digest"], "ufr"))
+            def show(data):
+                if self.releases.chosen() == row:
+                    self.release_evidence.show_data(row, data)
+                self.details(data)
+            self.launch(lambda _: self.s.inspect(row["digest"], "ufr"), show)
+
+    def export_manifest(self):
+        row = self.selected(self.releases)
+        if not row:
+            return
+        dest, _ = QFileDialog.getSaveFileName(self, self.t("export_manifest"), row["name"] + ".json", "*.json")
+        if dest:
+            service = self.s
+
+            def save(_):
+                from .files import write_atomic
+
+                result = service.inspect(row["digest"], "ufr")
+                output = Path(dest).resolve()
+                if output.is_relative_to(service.ws.root / "artifacts"):
+                    raise Rejected("OUTPUT_OVERLAP")
+                write_atomic(output, json.dumps(result, indent=2).encode("utf-8"))
+                return {"file": str(output), "manifest_digest": result["manifest_digest"]}
+
+            self.launch(save)
 
     def update_fleet_action(self):
         managed = self.deployments_page.context is not None
