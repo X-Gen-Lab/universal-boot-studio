@@ -6,13 +6,11 @@ from pathlib import Path
 import sys
 
 from PySide6.QtCore import QByteArray, Qt, Slot
-from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QComboBox,
     QDialog,
-    QDockWidget,
     QFileDialog,
     QFormLayout,
     QFrame,
@@ -20,17 +18,13 @@ from PySide6.QtWidgets import (
     QInputDialog,
     QLabel,
     QLineEdit,
-    QListWidget,
     QMainWindow,
     QMessageBox,
-    QPlainTextEdit,
     QProgressBar,
     QPushButton,
-    QScrollArea,
-    QSizePolicy,
-    QStackedWidget,
-    QToolBar,
     QVBoxLayout,
+    QTabWidget,
+    QTreeWidgetItem,
     QWidget,
 )
 
@@ -45,13 +39,14 @@ from .release_editor import ReleaseEditor
 from .pages.deployments import DeploymentsPage
 from .runtime.dispatch import DispatchContext
 from .service import Services
+from .shell import build_shell, add_page
 from .style import sheet
 from .widgets import Builder, Table
 from .workspace import Workspace
 
 
 class Window(QMainWindow):
-    pages = ("overview", "firmware", "release_page", "devices", "upgrade", "boards", "history", "deployments")
+    pages = ("overview", "devices", "firmware", "release_page", "deployments", "diagnostics", "history")
 
     def __init__(self, workspace, station=None, lang=None, native=None, *, deployment_binding=None):
         super().__init__()
@@ -64,7 +59,7 @@ class Window(QMainWindow):
         self.deployment_station = station.config_path if station is not None else None
         self.deployment_workspace = self.ws.root
         self.lang = lang or workspace.setting("language", "zh")
-        self.dark = workspace.setting("theme", "light") == "dark"
+        self.dark = workspace.setting("theme", "dark") == "dark"
         self.translations, self.actions = [], []
         self.tasks = TaskController(self)
         self.tasks.state_changed.connect(self.update_activity)
@@ -78,13 +73,16 @@ class Window(QMainWindow):
         self.logs = []
         self.setWindowTitle("Universal Boot Studio")
         self.resize(1380, 860)
-        self._shell()
+        self.objects = {}
+        self._compact = False
+        build_shell(self)
         for page in self.pages:
-            layout = self.page(page)
+            layout = add_page(self, page)
             getattr(self, "make_" + page)(layout)
         self.translate()
         self.refresh()
         self.nav.setCurrentRow(0)
+        self.setMinimumSize(850, 540)
         self.details(
             {
                 "workspace": str(self.ws.root),
@@ -133,115 +131,6 @@ class Window(QMainWindow):
             row.addWidget(item)
         row.addStretch()
         layout.addLayout(row)
-
-    def _shell(self):
-        center = QWidget()
-        root = QHBoxLayout(center)
-        root.setContentsMargins(0, 0, 0, 0)
-        root.setSpacing(0)
-        rail = QWidget()
-        rail.setObjectName("rail")
-        rail.setFixedWidth(188)
-        left = QVBoxLayout(rail)
-        left.setContentsMargins(11, 24, 11, 15)
-        brand = QLabel("Universal Boot")
-        brand.setObjectName("brand")
-        left.addWidget(brand)
-        left.addWidget(self.label("studio", "brandSub"))
-        left.addSpacing(22)
-        self.nav = QListWidget()
-        self.nav.setObjectName("nav")
-        self.nav.addItems(list(self.pages))
-        left.addWidget(self.nav)
-        self.stack = QStackedWidget()
-        root.addWidget(rail)
-        root.addWidget(self.stack, 1)
-        self.setCentralWidget(center)
-        self.nav.currentRowChanged.connect(self.stack.setCurrentIndex)
-
-        bar = QToolBar()
-        bar.setObjectName("workspaceBar")
-        bar.setMovable(False)
-        self.addToolBar(bar)
-        self.worklabel = QLabel()
-        bar.addWidget(self.worklabel)
-        spacer = QWidget()
-        spacer.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
-        bar.addWidget(spacer)
-        self.languages = QComboBox()
-        self.languages.addItem("简体中文", "zh")
-        self.languages.addItem("English", "en")
-        self.languages.setCurrentIndex(self.languages.findData(self.lang))
-        self.languages.currentIndexChanged.connect(self.set_language)
-        bar.addWidget(self.languages)
-        theme = QPushButton()
-        self.textbind(theme.setText, "theme")
-        theme.clicked.connect(self.set_theme)
-        bar.addWidget(theme)
-
-        self.inspect_dock = QDockWidget()
-        self.inspect_dock.setObjectName("inspector")
-        self.textbind(self.inspect_dock.setWindowTitle, "inspector")
-        self.inspector = QPlainTextEdit()
-        self.inspector.setReadOnly(True)
-        self.inspect_dock.setWidget(self.inspector)
-        self.addDockWidget(Qt.RightDockWidgetArea, self.inspect_dock)
-        self.resizeDocks([self.inspect_dock], [300], Qt.Horizontal)
-
-        dock = QDockWidget()
-        dock.setObjectName("events")
-        self.textbind(dock.setWindowTitle, "log")
-        holder = QWidget()
-        body = QVBoxLayout(holder)
-        self.search = QLineEdit()
-        self.textbind(self.search.setPlaceholderText, "search")
-        self.log = QPlainTextEdit()
-        self.log.setReadOnly(True)
-        self.log.setMaximumBlockCount(250)
-        body.addWidget(self.search)
-        body.addWidget(self.log)
-        self.search.textChanged.connect(self.show_logs)
-        dock.setWidget(holder)
-        self.addDockWidget(Qt.BottomDockWidgetArea, dock)
-        self.resizeDocks([dock], [146], Qt.Vertical)
-        menu = self.menuBar().addMenu("")
-        self.textbind(menu.setTitle, "workspace")
-        for key, fn in (
-            ("select_workspace", self.switch_workspace),
-            ("select_project", self.select_project),
-            ("new_project", self.new_project),
-            ("choose_station", self.load_station),
-            ("select_native", self.choose_native),
-        ):
-            a = menu.addAction("")
-            self.textbind(a.setText, key)
-            a.triggered.connect(fn)
-            self.actions.append(a)
-        self.refresh_action = menu.addAction("")
-        self.textbind(self.refresh_action.setText, "refresh")
-        self.refresh_action.setShortcut(QKeySequence.Refresh)
-        self.refresh_action.triggered.connect(self.refresh)
-        view = self.menuBar().addMenu("")
-        self.textbind(view.setTitle, "settings")
-        view.addAction(self.inspect_dock.toggleViewAction())
-        view.addAction(dock.toggleViewAction())
-        self.activity = QLabel()
-        self.statusBar().addPermanentWidget(self.activity)
-        self.setDockNestingEnabled(True)
-
-    def page(self, name):
-        page = QWidget()
-        page.setObjectName("page")
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(24, 19, 24, 16)
-        layout.setSpacing(12)
-        layout.addWidget(self.label(name, "title"))
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
-        scroll.setWidget(page)
-        self.stack.addWidget(scroll)
-        return layout
 
     def make_overview(self, l):
         self.station_label = QLabel()
@@ -292,24 +181,34 @@ class Window(QMainWindow):
         self.fleet_action = self.button("fleet_run", self.run_fleet)
         self.row(l, self.button("verify_release", self.release_view), self.fleet_action)
 
-    def make_devices(self, l):
-        self.endpoints = Table(["target", "kind", "address"], self.t)
-        self.row(l, self.button("choose_station", self.load_station), self.button("probe", self.probe, True))
-        l.addWidget(self.endpoints, 1)
-        l.addWidget(self.label("serial", "section"))
+    def make_devices(self, layout):
+        self.device_tabs = QTabWidget()
+        layout.addWidget(self.device_tabs, 1)
+        inventory = QWidget()
+        content = QVBoxLayout(inventory)
+        self.endpoints = Table(["target", "kind", "address", "state"], self.t)
+        self.row(content, self.button("choose_station", self.load_station), self.button("probe", self.probe, True))
+        content.addWidget(self.endpoints, 1)
+        self.add_tab(self.device_tabs, inventory, "devices")
+        board = QWidget()
+        self.make_boards(QVBoxLayout(board))
+        self.add_tab(self.device_tabs, board, "boards")
+
+    def add_tab(self, tabs, widget, key):
+        index = tabs.addTab(widget, self.t(key))
+        self.textbind(lambda title: tabs.setTabText(index, title), key)
+
+    def make_diagnostics(self, layout):
+        layout.addWidget(self.label("serial", "section"))
         self.port = QComboBox()
         self.port.setEditable(True)
         self.baud = QComboBox()
         self.baud.addItems(["9600", "57600", "115200", "230400", "460800", "921600"])
         self.baud.setCurrentText("115200")
-        self.row(
-            l,
-            self.port,
-            self.baud,
-            self.button("ports", self.list_ports),
-            self.button("serial_probe", self.probe_serial),
-        )
-        l.addWidget(self.label("device_hint", "muted"))
+        self.row(layout, self.port, self.baud, self.button("ports", self.list_ports),
+                 self.button("serial_probe", self.probe_serial))
+        layout.addWidget(self.label("device_hint", "muted"))
+        layout.addStretch()
 
     def make_upgrade(self, l):
         form = QFormLayout()
@@ -353,16 +252,73 @@ class Window(QMainWindow):
                                         self.selected, self.launch)
         l.addWidget(self.history_page)
 
-    def make_deployments(self, l):
+    def make_deployments(self, layout):
+        self.deployment_tabs = QTabWidget()
+        layout.addWidget(self.deployment_tabs, 1)
         self.deployments_page = DeploymentsPage(self.t, self.textbind, self.launch, self.confirm, self.details)
         self.tasks.idle.connect(self.deployments_page.idle)
-        l.addWidget(self.deployments_page, 1)
+        self.add_tab(self.deployment_tabs, self.deployments_page, "fleet_tab")
+        single = QWidget()
+        self.make_upgrade(QVBoxLayout(single))
+        self.add_tab(self.deployment_tabs, single, "upgrade")
+
+    def navigate_to_row(self, row):
+        if row >= 0:
+            self.stack.setCurrentIndex(row)
+            self.render_objects()
+
+    def open_page(self, page, tab=None):
+        self.nav.setCurrentRow(self.pages.index(page))
+        if tab is not None:
+            (self.device_tabs if page == "devices" else self.deployment_tabs).setCurrentIndex(tab)
+
+    def render_objects(self):
+        if not hasattr(self, "objects_tree"):
+            return
+        self.objects_tree.clear()
+        term = self.find_object.text().strip().casefold()
+        index = self.nav.currentRow()
+        for page, rows in self.objects.items():
+            if not term and (index < 0 or page != self.pages[index]):
+                continue
+            matches = [(title, data) for title, data in rows if term in (title + " " + str(data)).casefold()]
+            if not matches:
+                continue
+            root = QTreeWidgetItem(self.objects_tree, [self.t(page)])
+            root.setFlags(root.flags() & ~Qt.ItemIsSelectable)
+            for title, data in matches:
+                item = QTreeWidgetItem(root, [title])
+                item.setData(0, Qt.UserRole, (page, data))
+            root.setExpanded(True)
+
+    def open_first_object(self):
+        group = self.objects_tree.topLevelItem(0)
+        if group:
+            self.open_object(group.child(0), 0)
+
+    def open_object(self, item, _column):
+        value = item.data(0, Qt.UserRole) if item is not None else None
+        if not value:
+            return
+        page, data = value
+        self.open_page(page)
+        self.details(data)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        compact = event.size().width() <= 1300 or event.size().height() <= 740
+        if compact and not self._compact and hasattr(self, "events_dock"):
+            self.inspect_dock.hide()
+            self.events_dock.hide()
+        self._compact = compact
 
     def translate(self):
         for fn, key in self.translations:
             fn(self.t(key))
         for n, key in enumerate(self.pages):
             self.nav.item(n).setText(self.t(key))
+            self.nav.item(n).setToolTip(self.t(key))
+            self.nav.item(n).setData(Qt.AccessibleTextRole, self.t(key))
         names = {row["id"]: row["name"] for row in self.projects.names()}
         project_name = names.get(self.project_id, self.t("project_default"))
         self.worklabel.setText(f"    {self.projects.root.root.name}   /   {project_name}")
@@ -382,6 +338,7 @@ class Window(QMainWindow):
         self.show_logs()
         self.deployments_page.translate()
         self.update_fleet_action()
+        self.render_objects()
 
     def set_language(self):
         self.lang = self.languages.currentData()
@@ -515,6 +472,17 @@ class Window(QMainWindow):
         ]
         station = self.s.station
         endpoints = station.endpoints if station else {}
+        if station:
+            self.station_badge.setText(station.instance)
+        else:
+            self.station_badge.setText(self.t("unconfigured"))
+        self.objects = {
+            "devices": [(n, {"target": n, "kind": e.kind, "address": e.address}) for n, e in endpoints.items()],
+            "firmware": [(a["name"], a) for a in arts if a["kind"] == "ufi"],
+            "release_page": [(a["name"], a) for a in arts if a["kind"] == "ufr"],
+            "history": [(j["target"] + " · " + j["id"][:10], j) for j in jobs],
+        }
+        self.render_objects()
         self.station_label.setText(
             self.t("station") + "   /   " + (station.instance if station else self.t("unconfigured"))
         )
@@ -698,7 +666,7 @@ class Window(QMainWindow):
         if row:
             if self.deployments_page.context is not None:
                 self.deployments_page.select_release(row["digest"])
-                self.nav.setCurrentRow(self.pages.index("deployments"))
+                self.open_page("deployments", 0)
                 return
             bound = self.fleet_bind.isChecked()
             self.fleet_bind.setChecked(False)

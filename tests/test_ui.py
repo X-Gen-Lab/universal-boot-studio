@@ -24,13 +24,13 @@ def test_live_language_worker_and_restore(bench):
     w = Window(s.ws, s.station, "zh")
     w.show()
     app.processEvents()
-    assert w.nav.item(1).text() == "固件制品"
-    w.nav.setCurrentRow(1)
+    assert w.nav.item(w.pages.index("firmware")).text() == "固件制品"
+    w.open_page("firmware")
     w.artifact_view(False)
     wait(app, w)
     assert w.detail_value["verification"] == "format_valid"
     w.languages.setCurrentIndex(w.languages.findData("en"))
-    assert w.nav.item(1).text() == "Firmware artifacts"
+    assert w.nav.item(w.pages.index("firmware")).text() == "Firmware artifacts"
     assert "Structure inspected" in w.inspector.toPlainText()
     assert w.ws.setting("language") == "en"
     dlg = Builder(w.t, w)
@@ -40,7 +40,7 @@ def test_live_language_worker_and_restore(bench):
     assert w.boards_page.parts.records.rowCount() > 2
     w.set_theme()
     w.close()
-    assert w.ws.setting("layout") and w.ws.setting("theme") == "dark"
+    assert w.ws.setting("layout") and w.ws.setting("theme") == "light"
     w.deleteLater()
 
 
@@ -48,7 +48,7 @@ def test_gui_update_preflight_and_confirmation(native):
     _, s = native
     app = QApplication.instance() or QApplication([])
     w = Window(s.ws, s.station, "en")
-    w.nav.setCurrentRow(w.pages.index("upgrade"))
+    w.open_page("deployments", 1)
     w.target.setCurrentIndex(w.target.findData("power"))
     w.image.setCurrentIndex(w.image.findData(artifact(s, "power.ufi")))
     w.preflight()
@@ -182,7 +182,7 @@ def test_deployment_center_filters_projects_and_localizes_resource_wait(bench, m
     assert not page.start.isEnabled()
     assert window.nav.item(window.pages.index("deployments")).text() == "Deployment center"
     window.languages.setCurrentIndex(window.languages.findData("zh"))
-    assert window.nav.item(window.pages.index("deployments")).text() == "部署调度中心"
+    assert window.nav.item(window.pages.index("deployments")).text() == "部署中心"
 
     # Exercise routing on Windows without provisioning any Native device.
     from types import SimpleNamespace

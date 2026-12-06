@@ -1,7 +1,11 @@
 """Stable machine codes stay in reports. Human-facing strings switch live."""
 
 ROWS = """
-deployments|部署调度中心|Deployment center
+objects|对象导航|Objects
+object_search|搜索设备、制品或任务|Search devices, artifacts or jobs
+diagnostics|诊断中心|Diagnostics
+fleet_tab|整机部署|Fleet deployment
+deployments|部署中心|Deployment center
 native_dispatch_unsupported|Windows 可查看调度界面。Native 设备执行在 Linux 或 macOS 上运行。|Windows supports the deployment views. Native execution runs on Linux or macOS.
 select_signed_release|选择签名发布包|Select signed release
 select_recorded_run|选择已记录的运行|Select recorded run
@@ -88,13 +92,13 @@ project_name|项目名称|Project name
 PROJECT_NAME|请输入唯一的项目名称（1 至 100 个字符）。|Enter a unique project name (1–100 characters).
 PROJECT_VERSION|无法打开此项目的配置。|Cannot open this project configuration.
 queued_count|排队中 {count} 项|{count} queued
-overview|工作空间概览|Workspace overview
+overview|工作台|Overview
 firmware|固件制品|Firmware artifacts
-release_page|整机发布|Fleet releases
-devices|设备与连接|Devices & connections
+release_page|版本发布|Releases
+devices|设备中心|Device center
 upgrade|单设备升级|Device update
 boards|板卡与分区|Boards & partitions
-history|任务历史|Job history
+history|历史记录|History
 studio|固件工作台|Firmware workbench
 inspector|检查器|Inspector
 log|事件日志|Event log
