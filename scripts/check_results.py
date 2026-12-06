@@ -10,9 +10,18 @@ required.update({"test_compare_payload_differences_and_signed_metadata",
                  "test_firmware_inventory_filter_and_compare_dialog", "test_static_ui_keys_have_unique_translations",
                  "test_queued_reads_preserve_order_and_run_after_errors",
                  "test_project_switch_isolates_artifacts_station_and_intent"})
-required.add("test_deployment_center_filters_projects_and_localizes_resource_wait")
+required.update({
+    "test_deployment_center_filters_projects_and_localizes_resource_wait",
+    "test_observation_freshness_and_overlapping_can_routes",
+    "test_source_catalog_verifies_snapshot_and_keeps_kinds",
+    "test_diagnostics_page_uses_bounded_cursor_over_large_journal",
+    "test_managed_diagnostics_scope_isolated",
+    "test_production_recipe_checks_fixture_and_unique_scans",
+    "test_deployment_review_requires_final_approval_and_operator",
+})
 if sys.platform != "win32":
-    required.update({"test_deployment_center_native_runs_reopens_and_exports",
+    required.update({"test_native_production_batch_links_labels_to_verified_targets",
+                     "test_deployment_center_native_runs_reopens_and_exports",
                      "test_deployment_center_native_pauses_and_resumes_same_run"})
     required.update({"test_gui_update_preflight_and_confirmation", "test_real_process_exit_recovers_same_intent",
                      "test_pyserial_pty_queries_and_upgrades_native"})

@@ -8,10 +8,13 @@ from queue import Empty, Queue
 from time import monotonic
 from uuid import uuid4
 
+from uff_host.deployment.executor import NativeDeviceExecutor
 from uff_host.deployment.fleet import NativeFleetExecutor
 from uff_host.deployment.interlock import NativeInterlock
 from uff_host.deployment.models import Approval, RunState, TaskState
 from uff_host.persistence.station import StationStore
+
+from ..application.production import recover_batch_link
 
 RUNNING = {RunState.RUNNING, RunState.PAUSING}
 RESUMABLE = {TaskState.PAUSED, TaskState.RECOVERING, TaskState.BLOCKED}
@@ -42,7 +45,12 @@ class DispatchContext:
                    Path(database or base + ".sqlite3").resolve(),
                    Path(interlock or base + ".native-hold.json").resolve(), project, revision)
 
-    def executor(self):
+    def executor(self, policy="protected_fleet"):
+        if policy == "independent":
+            return NativeDeviceExecutor(self.project_id, self.workspace, self.station_file,
+                                        self.native, revision=self.revision)
+        if policy != "protected_fleet":
+            raise ValueError("DEPLOYMENT_PLAN")
         return NativeFleetExecutor(self.project_id, self.workspace, self.station_file,
                                    self.native, revision=self.revision, interlock=NativeInterlock(self.interlock))
 
@@ -73,6 +81,9 @@ class RunProjection:
     notes: dict = field(default_factory=dict)
     attempts: set = field(default_factory=set)
     intervals: dict = field(default_factory=dict)
+    received: dict = field(default_factory=dict)
+    observations: dict = field(default_factory=dict)
+    confirmed: set = field(default_factory=set)
 
     def apply(self, events):
         for event in events:
@@ -87,9 +98,16 @@ class RunProjection:
         data = event.payload
         if event.kind == "device_progress" and event.job_id and data["total"]:
             self.progress[event.job_id] = (data["committed"], data["total"])
+            self.received[event.job_id] = data["received"]
+        elif event.kind == "device_observation" and event.job_id:
+            self.observations[event.job_id] = data
+            if data.get("phase") == "READY" and data.get("total") and any(
+                    spec.id == event.job_id and spec.manifest_digest == data.get("manifest_digest")
+                    for spec in self.plan.jobs):
+                self.progress[event.job_id] = (data["committed"], data["total"])
+                self.received[event.job_id] = data["received"]
         elif event.kind == "device_verified" and event.job_id:
-            _, total = self.progress.get(event.job_id, (0, 1))
-            self.progress[event.job_id] = (total, total)
+            self.confirmed.add(event.job_id)
         elif event.kind == "resource_wait":
             self.waits[event.task_id] = data["blockers"]
         elif event.kind == "task_state":
@@ -110,7 +128,7 @@ class RunProjection:
             self.plan, self.run_id, run.state, NativeFleetExecutor.release_state(store, self.run_id),
             store.approval(self.run_id).expires_at, store.task_states(self.run_id), self.cursor,
             dict(self.progress), dict(self.waits), dict(self.notes), frozenset(self.attempts),
-            tuple(self.intervals.values()),
+            tuple(self.intervals.values()), dict(self.received), dict(self.observations), frozenset(self.confirmed),
         )
 
 
@@ -128,6 +146,9 @@ class RunFrame:
     notes: dict
     attempts: frozenset
     intervals: tuple
+    received: dict = field(default_factory=dict)
+    observations: dict = field(default_factory=dict)
+    confirmed: frozenset = frozenset()
 
 
 class DispatchSession:
@@ -137,19 +158,27 @@ class DispatchSession:
         self.context = context
         self.commands = Queue()
 
-    def run(self, notify, *, plan=None, operator=None, run_id=None, first=None):
+    def run(self, notify, *, plan=None, operator=None, run_id=None, first=None, batch=None):
         store = self.context.store()
-        fleet = self.context.executor()
         if plan is None:
             plan = store.plan(run_id)
         if plan.project_id != self.context.project_id:
             raise ValueError("DEPLOYMENT_PROJECT")
-        with fleet.scheduler(store).open() as scheduler:
+        executor = self.context.executor(plan.policy)
+        with executor.scheduler(store).open() as scheduler:
             if run_id is None:
                 approval = self._approval(plan, store, operator)
-                run_id = scheduler.submit(plan, approval, uuid4().hex).id
+                if batch:
+                    if batch.plan_digest != plan.digest or plan.policy != "independent":
+                        raise ValueError("PRODUCTION_BINDING")
+                    batch.register(self.context.workspace, plan.project_id, operator)
+                run_id = scheduler.submit(plan, approval, batch.id if batch else uuid4().hex).id
+                if batch:
+                    batch.link(self.context.workspace, run_id)
                 scheduler.start(run_id)
             else:
+                if plan.policy == "independent":
+                    recover_batch_link(self.context.workspace, store, plan, run_id)
                 scheduler.attach(run_id)
             projection = RunProjection(plan, run_id)
             if first is not None:

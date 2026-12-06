@@ -27,6 +27,26 @@ class Services(DeploymentService):
             build_image(source, out, key, request, capacity=capacity)
             return self.ws.import_file(out)
 
+    def build_source(self, source, key, request, capacity):
+        with self.ws.source_snapshot(source["digest"], source["kind"]) as path:
+            return self.build(path, key, request, capacity)
+
+    def firmware_details(self, digest, public=None):
+        with self.ws.snapshot(digest) as path:
+            if public:
+                with Path(public).open("rb") as stream:
+                    manifest = verify_image(path, stream.read(66))
+                verification = "signature_valid"
+            else:
+                manifest = inspect_image(path)
+                verification = "format_valid"
+            with path.open("rb") as stream:
+                stream.seek(manifest["envelope_size"])
+                payload = stream.read(256)
+        return {"verification": verification, **manifest,
+                "payload_preview": "\n".join(f"{i:08x}  {payload[i:i + 16].hex(' ')}"
+                                             for i in range(0, len(payload), 16))}
+
     def import_artifact(self, path):
         return self.ws.import_file(
             path, validate_release=lambda p: verify_release(p, self.require_station().policy)

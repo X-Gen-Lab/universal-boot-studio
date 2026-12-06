@@ -18,6 +18,7 @@ from ..runtime.dispatch import (
     CHANGING, RESUMABLE, RUNNING, UNSTARTED, Command, DispatchSession, RunProjection,
 )
 from ..widgets import Table
+from .deployment_review import DeploymentReview, plan_review
 
 
 class DeploymentsPage(QWidget):
@@ -69,6 +70,7 @@ class DeploymentsPage(QWidget):
         self.table = Table(["task_label", "target", "state", "transfer", "task_dependencies", "task_condition"], text)
         self.table.selectionModel().currentChanged.connect(self.update_controls)
 
+        self.devices = Table(["target", "received", "committed", "device_phase", "app_confirmation"], text)
         self.resources = Table(["task_label", "resource_id", "owner", "wait_reason"], text)
         self.graph = PlanGraph(text)
         self.timeline = AttemptTimeline(text)
@@ -80,7 +82,7 @@ class DeploymentsPage(QWidget):
         timeline_layout.addWidget(self.timeline_resource)
         timeline_layout.addWidget(self.scroll(self.timeline), 1)
         tabs = QTabWidget()
-        for key, page in (("tasks_view", self.table), ("dag_view", self.scroll(self.graph)),
+        for key, page in (("deployment_devices", self.devices), ("tasks_view", self.table), ("dag_view", self.scroll(self.graph)),
                           ("resource_waits", self.resources), ("timeline", timeline_panel)):
             index = tabs.addTab(page, "")
             bind(lambda caption, index=index: tabs.setTabText(index, caption), key)
@@ -146,7 +148,7 @@ class DeploymentsPage(QWidget):
         self.combo(self.history, [(f"{r.id[:12]} · {self.text(r.state)}", r.id) for r in self.runs])
         plan = self.plan
         self.combo(self.filter, [(self.text("all_targets"), None)] +
-                   [(name, name) for name in (plan.release_order if plan else ())])
+                   [(job.id, job.id) for job in (plan.jobs if plan else ())])
         self.combo(self.timeline_resource, [(self.text("all_resources"), None)] +
                    [(entry.id, entry.id) for entry in (plan.resources if plan else ())])
         if self.frame is not None:
@@ -187,11 +189,15 @@ class DeploymentsPage(QWidget):
 
     def approve_selected(self):
         plan = self.preview
-        if plan is None or not self.confirm("approve_plan_prompt"):
+        if plan is None:
             return
-        operator = self.operator()
-        if operator:
+        operator = self.review(plan)
+        if operator and self.preview is plan:
             self._start_session(plan=plan, operator=operator)
+
+    def review(self, plan):
+        wizard = DeploymentReview(self.text, plan_review(plan), ask_operator=True, parent=self)
+        return wizard.operator.text().strip() if wizard.exec() else ""
 
     def operator(self):
         operator, ok = QInputDialog.getText(self, self.text("operator"), self.text("operator_id"))
@@ -311,6 +317,22 @@ class DeploymentsPage(QWidget):
                 if row["id"] == selection["id"]:
                     self.table.selectRow(row_index)
                     break
+        devices = []
+        if plan:
+            for job in plan.jobs:
+                if target_filter and target_filter != job.id:
+                    continue
+                progress = frame.progress.get(job.id) if frame else None
+                received = frame.received.get(job.id) if frame else None
+                phase = frame.observations.get(job.id, {}).get("phase") if frame else None
+                total = progress[1] if progress else 0
+                devices.append(dict(target=job.id,
+                                    received=f"{received:,} / {total:,} B" if received is not None else "—",
+                                    committed=f"{progress[0]:,} / {total:,} B" if progress else "—",
+                                    device_phase=self.text(phase) if phase else "—",
+                                    app_confirmation=self.text("verified_readback")
+                                    if frame and job.id in frame.confirmed else "—"))
+        self.devices.replace(devices)
         self.resources.replace(waits)
         if plan:
             self.graph.show_plan(plan, states)
@@ -352,7 +374,7 @@ class DeploymentsPage(QWidget):
         self.open_run.setEnabled(bool(idle and self.history.currentData()))
         self.export.setEnabled(bool(idle and frame))
         self.pause_run.setEnabled(bool(in_session and frame and frame.state == RunState.RUNNING))
-        self.continue_run.setEnabled(bool(idle and frame and frame.state in RUNNING | {RunState.PAUSED}
+        self.continue_run.setEnabled(bool(idle and frame and frame.state in RUNNING | {RunState.CREATED, RunState.PAUSED}
                                           and not expired))
         self.renew.setEnabled(bool(idle and frame and frame.state in RUNNING | {RunState.PAUSED, RunState.BLOCKED}))
         self.pause_task.setEnabled(bool(in_session and state in CHANGING))

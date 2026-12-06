@@ -105,7 +105,7 @@ def picker(text, key, pattern):
 
 
 class Builder(QWizard):
-    def __init__(self, text, parent=None):
+    def __init__(self, text, parent=None, source_name=None):
         super().__init__(parent)
         self.t = text
         self.setWindowTitle(text("build").rstrip("…"))
@@ -132,8 +132,14 @@ class Builder(QWizard):
                     form.addRow(note)
                 control, field = picker(text, key, "*.bin *.hex *.ihex *.elf *.axf" if key == "file" else "*")
                 self.fields[key] = field
-                page.registerField(key + "*", field)
-                form.addRow(text(key), control)
+                if key == "file" and source_name:
+                    field.setText(source_name)
+                    label = QLabel(source_name)
+                    label.setTextFormat(Qt.PlainText)
+                    form.addRow(text(key), label)
+                else:
+                    page.registerField(key + "*", field)
+                    form.addRow(text(key), control)
             elif step == "image_params":
                 defaults = {
                     "vendor": "1",

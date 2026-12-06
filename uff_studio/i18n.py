@@ -1,7 +1,90 @@
 """Stable machine codes stay in reports. Human-facing strings switch live."""
 
 ROWS = """
-deployments|部署调度中心|Deployment center
+diagnostic_transaction|事务 ID|Transaction ID
+diagnostic_problems_only|仅警告|Warnings only
+diagnostic_warning|警告|Warning
+diagnostic_info|信息|Info
+severity|级别|Severity
+managed_deployment|计划与运行|Plans and runs
+production|量产工位|Production
+production_native_note|仅用于 Native 工位软件验收。扫码标签用于追溯，实际硬件身份和互锁需要独立验证。|Native software qualification only. Scanned labels support traceability. Physical identity and interlocks require independent validation.
+production_recipe|载入工位模板…|Load fixture recipe…
+production_scan|输入序列号或扫码后按回车|Enter or scan a serial label
+production_bind|绑定标签|Bind label
+production_summary|最近 100 批次 · {total} 件 · {ok} 件已确认 · {failed} 件失败或阻塞|Latest 100 batches · {total} units · {ok} confirmed · {failed} failed or blocked
+serial_label|扫码标签|Serial label
+PRODUCTION_RECIPE|工位模板无效，或目标和镜像不在当前项目中。|Invalid fixture recipe or unavailable station targets or images.
+PRODUCTION_SCAN|扫码标签必须有效，每批每件产品的标签须唯一。|Use valid and unique serial labels for each unit in a batch.
+PRODUCTION_BINDING|扫码绑定与已核对的部署计划不一致。|The scanned binding disagrees with the reviewed deployment plan.
+diagnostic_legacy|单机任务日志|Device job journal
+diagnostic_managed|调度日志|Deployment journal
+diagnostic_events|全部事件|All events
+diagnostic_protocol|协议元数据|Protocol metadata
+diagnostic_transactions|事务事件|Transaction events
+diagnostic_problems|故障与阻塞|Failures and blockers
+diagnostic_scope|完整任务或运行 ID|Full job or run ID
+diagnostic_target|目标名（精确）|Target (exact)
+diagnostic_kind|事件类型|Event kind
+diagnostic_since|起始时间 ISO 8601|Start time ISO 8601
+diagnostic_transport|串口诊断|Serial diagnostics
+export_diagnostics|导出本页证据…|Export page evidence…
+diagnostic_newer|较新|Newer
+diagnostic_older|较早|Older
+diagnostic_recovery|打开运行和恢复|Open run and recovery
+diagnostic_count|本页 {count} 条|{count} events on this page
+deployment_devices|设备进度|Device progress
+device_phase|最近读回阶段|Last observed phase
+app_confirmation|APP 确认|APP confirmation
+verified_readback|已确认并回读|Confirmed and read back
+review_deployment|审查部署|Review deployment
+review_targets|1 · 工位与设备绑定|1 · Station and device binding
+review_artifacts|2 · 签名制品|2 · Signed artifacts
+review_preflight|3 · 预检结果|3 · Preflight results
+review_plan|4 · 执行计划|4 · Execution plan
+review_approval|5 · 确认|5 · Approval
+approve_review|我已核对工位、设备和制品，并批准上述部署。|I reviewed the station, devices and artifacts and approve this deployment.
+approve_plan|批准并提交|Approve and submit
+build_source|从所选原始固件构建…|Build from selected source…
+artifact_overview|制品概览|Artifact overview
+payload_preview|负载预览（前 256 字节）|Payload preview (first 256 bytes)
+signed_dependencies|签名组件与依赖|Signed components and dependencies
+release_verified|发布签名及组件验证通过|Release signature and members verified
+open_draft|打开发布草稿…|Open release draft…
+save_draft|保存发布草稿…|Save release draft…
+export_manifest|导出已验证清单…|Export verified manifest…
+RELEASE_DRAFT|草稿格式无效，或引用了此项目中缺失的目标或镜像。|Invalid draft or an unavailable target or image in this project.
+objects|对象导航|Objects
+object_search|搜索设备、制品或任务|Search devices, artifacts or jobs
+diagnostics|诊断中心|Diagnostics
+probe_all|读取全部注册目标|Query registered targets
+device_overview|设备概览|Device overview
+live_slots|设备读回槽位|Device slot readback
+device_transaction|当前事务|Device transaction
+device_security|安全状态|Security state
+device_choose|选择注册目标查看详细信息。|Select a registered target to inspect it.
+device_live_evidence|显示最近 30 秒内的设备读回。|Device readback is less than 30 seconds old.
+device_cached_evidence|显示最后一次观测，当前设备状态未确认。|Last observed evidence. Current device state is unverified.
+device_no_evidence|已载入配置。尚无设备读回。|Configuration loaded. Device readback is unavailable.
+device_online|● 已读回|● Observed
+device_offline|○ 失联|○ Unreachable
+device_unknown|○ 未读取|○ Unobserved
+device_stale|◷ 观测过期|◷ Observation stale
+device_busy|◷ 资源忙|◷ Resource busy
+device_conflict|⚠ 绑定冲突|⚠ Binding conflict
+observed_at|观测时间 UTC|Observed at UTC
+uid|设备 UID|Device UID
+uid_unavailable|当前设备协议未提供唯一 UID|Unique UID unavailable from the device protocol
+running_version|已确认运行版本|Confirmed version
+registered_target|注册配置|Registered configuration
+connection_state|连接状态|Connection state
+observation_scope|读回范围|Readback scope
+field|字段|Field
+value|值|Value
+DEVICE_ENDPOINT_CONFLICT|多个逻辑目标指向同一通信端点。|Multiple logical targets select the same communication endpoint.
+DEVICE_IDENTITY_MISMATCH|设备读回身份不符合工位策略。|The observed identity disagrees with the station policy.
+fleet_tab|整机部署|Fleet deployment
+deployments|部署中心|Deployment center
 native_dispatch_unsupported|Windows 可查看调度界面。Native 设备执行在 Linux 或 macOS 上运行。|Windows supports the deployment views. Native execution runs on Linux or macOS.
 select_signed_release|选择签名发布包|Select signed release
 select_recorded_run|选择已记录的运行|Select recorded run
@@ -88,13 +171,13 @@ project_name|项目名称|Project name
 PROJECT_NAME|请输入唯一的项目名称（1 至 100 个字符）。|Enter a unique project name (1–100 characters).
 PROJECT_VERSION|无法打开此项目的配置。|Cannot open this project configuration.
 queued_count|排队中 {count} 项|{count} queued
-overview|工作空间概览|Workspace overview
+overview|工作台|Overview
 firmware|固件制品|Firmware artifacts
-release_page|整机发布|Fleet releases
-devices|设备与连接|Devices & connections
+release_page|版本发布|Releases
+devices|设备中心|Device center
 upgrade|单设备升级|Device update
 boards|板卡与分区|Boards & partitions
-history|任务历史|Job history
+history|历史记录|History
 studio|固件工作台|Firmware workbench
 inspector|检查器|Inspector
 log|事件日志|Event log
