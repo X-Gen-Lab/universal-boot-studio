@@ -1,6 +1,22 @@
 """Stable machine codes stay in reports. Human-facing strings switch live."""
 
 ROWS = """
+diagnostic_legacy|单机任务日志|Device job journal
+diagnostic_managed|调度日志|Deployment journal
+diagnostic_events|全部事件|All events
+diagnostic_protocol|协议元数据|Protocol metadata
+diagnostic_transactions|事务事件|Transaction events
+diagnostic_problems|故障与阻塞|Failures and blockers
+diagnostic_scope|完整任务或运行 ID|Full job or run ID
+diagnostic_target|目标名（精确）|Target (exact)
+diagnostic_kind|事件类型|Event kind
+diagnostic_since|起始时间 ISO 8601|Start time ISO 8601
+diagnostic_transport|串口诊断|Serial diagnostics
+export_diagnostics|导出本页证据…|Export page evidence…
+diagnostic_newer|较新|Newer
+diagnostic_older|较早|Older
+diagnostic_recovery|打开运行和恢复|Open run and recovery
+diagnostic_count|本页 {count} 条|{count} events on this page
 deployment_devices|设备进度|Device progress
 device_phase|最近读回阶段|Last observed phase
 app_confirmation|APP 确认|APP confirmation

@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 from uff_host.api import DeviceError, Rejected, Station
 from .application.devices import conflicting_targets, inspect_serial, scan, serial_ports
 from .pages.devices import DeviceCenter
+from .pages.diagnostics import DiagnosticsPage
 from .pages.boards import BoardsPage
 from .pages.history import HistoryPage
 from .pages.firmware import FirmwarePage
@@ -65,6 +66,8 @@ class Window(QMainWindow):
         self.lang = lang or workspace.setting("language", "zh")
         self.dark = workspace.setting("theme", "dark") == "dark"
         self.translations, self.actions = [], []
+        self.read_tasks = TaskController(self)
+        self.read_tasks.failed.connect(self.error)
         self.tasks = TaskController(self)
         self.tasks.state_changed.connect(self.update_activity)
         self.tasks.completed.connect(lambda: self.append("done"))
@@ -208,6 +211,14 @@ class Window(QMainWindow):
         self.textbind(lambda title: tabs.setTabText(index, title), key)
 
     def make_diagnostics(self, layout):
+        tabs = QTabWidget()
+        layout.addWidget(tabs, 1)
+        self.diagnostics_page = DiagnosticsPage(self.t, self.textbind, self.button, self.launch_read,
+                                                self.details, self.open_run_diagnostics)
+        self.add_tab(tabs, self.diagnostics_page, "diagnostics")
+        transport = QWidget()
+        self.add_tab(tabs, transport, "diagnostic_transport")
+        layout = QVBoxLayout(transport)
         layout.addWidget(self.label("serial", "section"))
         self.port = QComboBox()
         self.port.setEditable(True)
@@ -390,6 +401,21 @@ class Window(QMainWindow):
             self.statusBar().showMessage(self.t("close_busy"), 5000)
         return accepted
 
+    def launch_read(self, call, callback):
+        if not self.read_tasks.submit(call, callback):
+            self.statusBar().showMessage(self.t("working"), 3000)
+
+    def open_run_diagnostics(self, run_id):
+        from .runtime.dispatch import DispatchSession
+
+        context = self.deployments_page.context
+        if context:
+            def show(frame):
+                if self.deployments_page.context == context and self.deployments_page.session is None:
+                    self.deployments_page.accept_frame(frame)
+                    self.open_page("deployments", 0)
+            self.launch_read(lambda _: DispatchSession.frame(context, run_id), show)
+
     def append(self, key, data=None):
         from datetime import datetime, timezone
 
@@ -514,7 +540,9 @@ class Window(QMainWindow):
         binding = self.deployment_binding if station and station.config_path == self.deployment_station else None
         if binding and self.ws.root != self.deployment_workspace:
             binding = (*binding[:3], None)
-        self.deployments_page.configure(DispatchContext.from_station(self.ws, station, binding), release_artifacts)
+        context = DispatchContext.from_station(self.ws, station, binding)
+        self.deployments_page.configure(context, release_artifacts)
+        self.diagnostics_page.configure(self.ws, context)
         self.update_fleet_action()
         self.device_center.configure(station)
         self.combo(self.target, [(n, n) for n in endpoints])
@@ -850,7 +878,7 @@ class Window(QMainWindow):
         )
 
     def closeEvent(self, event):
-        if self.worker is not None:
+        if self.worker is not None or self.read_tasks.active is not None:
             event.ignore()
             self.statusBar().showMessage(self.t("close_busy"), 10000)
             return
