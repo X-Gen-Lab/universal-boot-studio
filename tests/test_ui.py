@@ -166,3 +166,155 @@ def test_firmware_inventory_filter_and_compare_dialog(bench, monkeypatch):
     finally:
         window.close()
         window.deleteLater()
+
+
+def test_deployment_center_filters_projects_and_localizes_resource_wait(bench, monkeypatch):
+    from time import time
+    from uff_host.deployment.models import DeploymentPlan, DeploymentEvent, RunState, Task, TaskState
+    from uff_studio.runtime.dispatch import RunFrame, RunProjection
+
+    _, service = bench
+    service.station.native = None
+    app = QApplication.instance() or QApplication([])
+    window = Window(service.ws, service.station, "en")
+    page = window.deployments_page
+    assert page.context is None
+    assert not page.start.isEnabled()
+    assert window.nav.item(window.pages.index("deployments")).text() == "Deployment center"
+    window.languages.setCurrentIndex(window.languages.findData("zh"))
+    assert window.nav.item(window.pages.index("deployments")).text() == "部署调度中心"
+
+    # Exercise routing on Windows without provisioning any Native device.
+    from types import SimpleNamespace
+    from uff_studio.runtime.dispatch import DispatchContext
+    fake = SimpleNamespace(project_id="test", station_id="station")
+    monkeypatch.setattr(DispatchContext, "from_station", lambda *args: fake)
+    window.refresh()
+    plan = DeploymentPlan("test", "station", 1, "1" * 64, "2" * 64, "v1", "independent",
+                          (), (), (), (Task("hold", "hold"),))
+    projection = RunProjection(plan, "first")
+    other = DeploymentEvent("other", 1, "resource_wait", "hold", None, None, b'{"blockers":[]}')
+    waiting = DeploymentEvent("first", 1, "resource_wait", "hold", None, None,
+                              b'{"blockers":[{"resource_id":"bus/can0","owner":"chassis","reason":"lease"}]}')
+    projection.apply((other, waiting, waiting))
+    assert projection.cursor == 1
+    frame = RunFrame(plan, "first", RunState.RUNNING, "HELD", int(time()) + 100,
+                     {"hold": TaskState.WAITING_RESOURCE}, 1, {}, projection.waits, {}, frozenset(), ())
+    page.accept_frame(frame)
+    assert page.resources.records.rows[0]["owner"] == "chassis"
+    assert page.resources.records.rows[0]["wait_reason"] == "执行租约"
+    window.languages.setCurrentIndex(window.languages.findData("en"))
+    assert page.resources.records.rows[0]["wait_reason"] == "Execution lease"
+    window.close()
+    window.deleteLater()
+
+
+def test_deployment_center_native_runs_reopens_and_exports(native, monkeypatch):
+    import json
+    from PySide6.QtWidgets import QFileDialog, QInputDialog
+    from uff_host.deployment.models import RunState
+
+    root, service = native
+    app = QApplication.instance() or QApplication([])
+    binding = (root / "custom.sqlite3", root / "hold.json", 2, "phase5-workspace")
+    window = Window(service.ws, service.station, "zh", deployment_binding=binding)
+    # The normal release page routes Native packages into the same deployment center.
+    window.nav.setCurrentRow(window.pages.index("release_page"))
+    window.fleet_action.click()
+    page = window.deployments_page
+    assert window.nav.currentRow() == window.pages.index("deployments")
+    assert page.inspect.isEnabled()
+    page.inspect.click()
+    wait(app, window)
+    plan = page.preview
+    assert plan.release_order == ("power", "chassis")
+    assert (plan.project_id, plan.station_revision) == ("phase5-workspace", 2)
+    assert plan.digest in page.summary.text()
+    assert page.graph.points["power/prepare"].x() < page.graph.points["power/activate"].x()
+    monkeypatch.setattr(page, "confirm", lambda _key: True)
+    monkeypatch.setattr(QInputDialog, "getText", lambda *args: ("operator", True))
+    page.start.click()
+    wait(app, window)
+    assert page.frame.state == RunState.COMPLETED
+    assert page.frame.fleet == "COMPLETE"
+    assert page.frame.cursor > 20
+    assert page.timeline.rows
+    resource = next(entry.id for entry in plan.resources if entry.id.startswith("native/"))
+    page.timeline_resource.setCurrentIndex(page.timeline_resource.findData(resource))
+    allowed = {task.id for task in plan.tasks if any(claim.resource_id == resource for claim in task.claims)}
+    assert page.timeline.rows and {row[0] for row in page.timeline.rows} <= allowed
+    assert page.frame.progress["power"][0] == page.frame.progress["power"][1]
+    run_id = page.frame.run_id
+    window.close()
+    window.deleteLater()
+
+    reopened = Window(service.ws, service.station, "en", deployment_binding=binding)
+    page = reopened.deployments_page
+    page.reload.click()
+    wait(app, reopened)
+    assert page.history.currentData() == run_id
+    page.open_run.click()
+    wait(app, reopened)
+    assert page.frame.run_id == run_id and "Released" in page.summary.text()
+    out = root / "dispatch-report.json"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args: (str(out), "*.json"))
+    page.export.click()
+    wait(app, reopened)
+    report = json.loads(out.read_text())
+    assert report["plan_digest"] == plan.digest
+    assert report["events"][-1]["sequence"] == page.frame.cursor
+    assert any(e["kind"] == "fleet_release_intent" for e in report["events"])
+    reopened.close()
+    reopened.deleteLater()
+
+
+def test_deployment_center_native_pauses_and_resumes_same_run(native, monkeypatch):
+    from PySide6.QtWidgets import QInputDialog
+    from uff_host.deployment.models import RunState, TaskState
+    from uff_host.update import Client, TransferPaused
+
+    _, service = native
+    app = QApplication.instance() or QApplication([])
+    window = Window(service.ws, service.station, "en")
+    page = window.deployments_page
+    window.nav.setCurrentRow(window.pages.index("deployments"))
+    page.inspect.click()
+    wait(app, window)
+    monkeypatch.setattr(page, "confirm", lambda _key: True)
+    monkeypatch.setattr(QInputDialog, "getText", lambda *args: ("operator", True))
+    original = Client.prepare
+    holding = True
+
+    def hold_prepare(client, path, transaction):
+        if holding:
+            deadline = time.monotonic() + 8
+            while time.monotonic() < deadline:
+                if client.pause_requested():
+                    raise TransferPaused()
+                time.sleep(0.005)
+            raise AssertionError("GUI did not send the pause command")
+        return original(client, path, transaction)
+
+    monkeypatch.setattr(Client, "prepare", hold_prepare)
+    page.start.click()
+    end = time.monotonic() + 10
+    while time.monotonic() < end:
+        app.processEvents()
+        if page.frame and any(k.endswith("/prepare") and state == TaskState.RUNNING
+                              for k, state in page.frame.states.items()):
+            break
+        time.sleep(0.004)
+    assert page.pause_run.isEnabled()
+    assert not window.close()
+    page.pause_run.click()
+    wait(app, window)
+    run_id = page.frame.run_id
+    assert page.frame.state == RunState.PAUSED
+    assert any(state == TaskState.PAUSED for state in page.frame.states.values())
+    holding = False
+    page.continue_run.click()
+    wait(app, window)
+    assert page.frame.state == RunState.COMPLETED
+    assert page.frame.run_id == run_id
+    window.close()
+    window.deleteLater()

@@ -42,6 +42,8 @@ from .runtime.task_controller import TaskController
 from .i18n import CAT, tr
 from .projects import Projects
 from .release_editor import ReleaseEditor
+from .pages.deployments import DeploymentsPage
+from .runtime.dispatch import DispatchContext
 from .service import Services
 from .style import sheet
 from .widgets import Builder, Table
@@ -49,15 +51,18 @@ from .workspace import Workspace
 
 
 class Window(QMainWindow):
-    pages = ("overview", "firmware", "release_page", "devices", "upgrade", "boards", "history")
+    pages = ("overview", "firmware", "release_page", "devices", "upgrade", "boards", "history", "deployments")
 
-    def __init__(self, workspace, station=None, lang=None, native=None):
+    def __init__(self, workspace, station=None, lang=None, native=None, *, deployment_binding=None):
         super().__init__()
         self.projects = Projects(workspace)
         self.project_id = self.projects.last()
         self.ws = self.projects.open(self.project_id)
         self.s = Services(self.ws, station)
         self.native = native
+        self.deployment_binding = deployment_binding
+        self.deployment_station = station.config_path if station is not None else None
+        self.deployment_workspace = self.ws.root
         self.lang = lang or workspace.setting("language", "zh")
         self.dark = workspace.setting("theme", "light") == "dark"
         self.translations, self.actions = [], []
@@ -284,9 +289,8 @@ class Window(QMainWindow):
         self.fleet_bind = QCheckBox()
         self.textbind(self.fleet_bind.setText, "fleet_ack")
         l.addWidget(self.fleet_bind)
-        self.row(
-            l, self.button("verify_release", self.release_view), self.button("fleet_run", self.run_fleet)
-        )
+        self.fleet_action = self.button("fleet_run", self.run_fleet)
+        self.row(l, self.button("verify_release", self.release_view), self.fleet_action)
 
     def make_devices(self, l):
         self.endpoints = Table(["target", "kind", "address"], self.t)
@@ -349,6 +353,11 @@ class Window(QMainWindow):
                                         self.selected, self.launch)
         l.addWidget(self.history_page)
 
+    def make_deployments(self, l):
+        self.deployments_page = DeploymentsPage(self.t, self.textbind, self.launch, self.confirm, self.details)
+        self.tasks.idle.connect(self.deployments_page.idle)
+        l.addWidget(self.deployments_page, 1)
+
     def translate(self):
         for fn, key in self.translations:
             fn(self.t(key))
@@ -371,6 +380,8 @@ class Window(QMainWindow):
             app.installTranslator(self.qt_translator)
         self.render_details()
         self.show_logs()
+        self.deployments_page.translate()
+        self.update_fleet_action()
 
     def set_language(self):
         self.lang = self.languages.currentData()
@@ -398,11 +409,15 @@ class Window(QMainWindow):
         for action in self.actions:
             action.setEnabled(self.worker is None)
         self.pause_btn.setEnabled(bool(self.worker and self.worker.request.can_pause))
+        self.deployments_page.busy = self.worker is not None
+        self.deployments_page.update_controls()
         self.show_activity()
 
     def launch(self, call, callback=None, *, can_pause=False, queueable=False):
-        if not self.tasks.submit(call, callback or self.details, queueable=queueable, can_pause=can_pause):
+        accepted = self.tasks.submit(call, callback or self.details, queueable=queueable, can_pause=can_pause)
+        if not accepted:
             self.statusBar().showMessage(self.t("close_busy"), 5000)
+        return accepted
 
     def append(self, key, data=None):
         from datetime import datetime, timezone
@@ -443,6 +458,12 @@ class Window(QMainWindow):
 
     @Slot(str, object)
     def live_event(self, kind, data):
+        if kind == "deployment_frame":
+            self.deployments_page.accept_frame(data)
+            return
+        if kind == "deployment_command_error":
+            self.error(data)
+            return
         if kind in {"progress", "status"} and data.get("total"):
             for key in ("received", "committed"):
                 bar = getattr(self, "bar_" + key)
@@ -503,7 +524,13 @@ class Window(QMainWindow):
         self.history_page.table.replace(jobs)
         self.library.replace(arts[:8])
         self.firmware_page.set_images(arts)
-        self.releases.replace([a for a in arts if a["kind"] == "ufr"])
+        release_artifacts = [a for a in arts if a["kind"] == "ufr"]
+        self.releases.replace(release_artifacts)
+        binding = self.deployment_binding if station and station.config_path == self.deployment_station else None
+        if binding and self.ws.root != self.deployment_workspace:
+            binding = (*binding[:3], None)
+        self.deployments_page.configure(DispatchContext.from_station(self.ws, station, binding), release_artifacts)
+        self.update_fleet_action()
         self.endpoints.replace([dict(target=n, kind=e.kind, address=e.address) for n, e in endpoints.items()])
         self.combo(self.target, [(n, n) for n in endpoints])
         self.combo(
@@ -540,6 +567,7 @@ class Window(QMainWindow):
             if self.s.station:
                 self.s.station.native = p
             self.clear_preflight()
+            self.refresh()
 
     def activate_project(self, projects, project_id):
         if self.worker:
@@ -660,9 +688,18 @@ class Window(QMainWindow):
         if row:
             self.launch(lambda _: self.s.inspect(row["digest"], "ufr"))
 
+    def update_fleet_action(self):
+        managed = self.deployments_page.context is not None
+        self.fleet_bind.setVisible(not managed)
+        self.fleet_action.setText(self.t("open_deployments" if managed else "fleet_run"))
+
     def run_fleet(self):
         row = self.selected(self.releases)
         if row:
+            if self.deployments_page.context is not None:
+                self.deployments_page.select_release(row["digest"])
+                self.nav.setCurrentRow(self.pages.index("deployments"))
+                return
             bound = self.fleet_bind.isChecked()
             self.fleet_bind.setChecked(False)
             self.launch(
@@ -787,12 +824,17 @@ def main(argv=None):
     parser.add_argument("--lang", choices=["zh", "en"])
     parser.add_argument("--station", type=Path, help="Operator-registered station JSON")
     parser.add_argument("--native", type=Path, help="Trusted local Core uff_native executable")
+    parser.add_argument("--station-store", type=Path, help="Existing Native deployment Station Store")
+    parser.add_argument("--interlock-file", type=Path, help="File-backed Native interlock for this station")
+    parser.add_argument("--station-revision", type=int, default=1, help="Registered Native station revision")
+    parser.add_argument("--deployment-project-id", help="Project ID used by the prior Native Host CLI run")
     args = parser.parse_args(argv)
     app = QApplication.instance() or QApplication(sys.argv[:1])
     app.setApplicationName("Universal Boot Studio")
     try:
         station = Station(args.station, args.native) if args.station else None
-        win = Window(Workspace(args.workspace), station, args.lang, args.native)
+        binding = (args.station_store, args.interlock_file, args.station_revision, args.deployment_project_id)
+        win = Window(Workspace(args.workspace), station, args.lang, args.native, deployment_binding=binding)
     except (ValueError, OSError, KeyError) as exc:
         parser.exit(2, f"Universal Boot Studio · {exc}\n")
     win.show()
