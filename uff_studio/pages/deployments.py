@@ -18,7 +18,7 @@ from ..runtime.dispatch import (
     CHANGING, RESUMABLE, RUNNING, UNSTARTED, Command, DispatchSession, RunProjection,
 )
 from ..widgets import Table
-from .deployment_review import DeploymentReview, fleet_review
+from .deployment_review import DeploymentReview, plan_review
 
 
 class DeploymentsPage(QWidget):
@@ -148,7 +148,7 @@ class DeploymentsPage(QWidget):
         self.combo(self.history, [(f"{r.id[:12]} · {self.text(r.state)}", r.id) for r in self.runs])
         plan = self.plan
         self.combo(self.filter, [(self.text("all_targets"), None)] +
-                   [(name, name) for name in (plan.release_order if plan else ())])
+                   [(job.id, job.id) for job in (plan.jobs if plan else ())])
         self.combo(self.timeline_resource, [(self.text("all_resources"), None)] +
                    [(entry.id, entry.id) for entry in (plan.resources if plan else ())])
         if self.frame is not None:
@@ -196,7 +196,7 @@ class DeploymentsPage(QWidget):
             self._start_session(plan=plan, operator=operator)
 
     def review(self, plan):
-        wizard = DeploymentReview(self.text, fleet_review(plan), ask_operator=True, parent=self)
+        wizard = DeploymentReview(self.text, plan_review(plan), ask_operator=True, parent=self)
         return wizard.operator.text().strip() if wizard.exec() else ""
 
     def operator(self):
@@ -374,7 +374,7 @@ class DeploymentsPage(QWidget):
         self.open_run.setEnabled(bool(idle and self.history.currentData()))
         self.export.setEnabled(bool(idle and frame))
         self.pause_run.setEnabled(bool(in_session and frame and frame.state == RunState.RUNNING))
-        self.continue_run.setEnabled(bool(idle and frame and frame.state in RUNNING | {RunState.PAUSED}
+        self.continue_run.setEnabled(bool(idle and frame and frame.state in RUNNING | {RunState.CREATED, RunState.PAUSED}
                                           and not expired))
         self.renew.setEnabled(bool(idle and frame and frame.state in RUNNING | {RunState.PAUSED, RunState.BLOCKED}))
         self.pause_task.setEnabled(bool(in_session and state in CHANGING))

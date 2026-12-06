@@ -23,6 +23,10 @@ class Workspace(RuntimeStore):
                 size integer not null, added text not null, primary key(digest, kind))
             """)
 
+            conn.execute("""create table if not exists production_batches (
+                id text primary key, data text not null, run text unique)
+            """)
+
     def setting(self, name, default=None):
         with self.connection() as c:
             row = c.execute("select value from settings where name=?", (name,)).fetchone()

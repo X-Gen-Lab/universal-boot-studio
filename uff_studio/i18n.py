@@ -1,6 +1,17 @@
 """Stable machine codes stay in reports. Human-facing strings switch live."""
 
 ROWS = """
+managed_deployment|计划与运行|Plans and runs
+production|量产工位|Production
+production_native_note|仅用于 Native 工位软件验收。扫码标签用于追溯，实际硬件身份和互锁需要独立验证。|Native software qualification only. Scanned labels support traceability. Physical identity and interlocks require independent validation.
+production_recipe|载入工位模板…|Load fixture recipe…
+production_scan|输入序列号或扫码后按回车|Enter or scan a serial label
+production_bind|绑定标签|Bind label
+production_summary|最近 100 批次 · {total} 件 · {ok} 件已确认 · {failed} 件失败或阻塞|Latest 100 batches · {total} units · {ok} confirmed · {failed} failed or blocked
+serial_label|扫码标签|Serial label
+PRODUCTION_RECIPE|工位模板无效，或目标和镜像不在当前项目中。|Invalid fixture recipe or unavailable station targets or images.
+PRODUCTION_SCAN|扫码标签必须有效，每批每件产品的标签须唯一。|Use valid and unique serial labels for each unit in a batch.
+PRODUCTION_BINDING|扫码绑定与已核对的部署计划不一致。|The scanned binding disagrees with the reviewed deployment plan.
 diagnostic_legacy|单机任务日志|Device job journal
 diagnostic_managed|调度日志|Deployment journal
 diagnostic_events|全部事件|All events

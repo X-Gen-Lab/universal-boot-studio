@@ -80,3 +80,49 @@ def test_managed_diagnostics_scope_isolated(tmp_path):
     events = event_page(None, context, "diagnostic_managed")
     assert [event["subject"] for event in events] == [runs[0]]
     assert event_page(None, context, "diagnostic_managed", runs[1]) == []
+
+
+def test_production_recipe_checks_fixture_and_unique_scans(bench):
+    import json
+    import pytest
+    from uff_studio.application.production import Recipe
+
+    root, service = bench
+    files = {a["name"]: a["digest"] for a in service.ws.artifacts()}
+    path = root / "batch.json"
+    fixtures = {target: files[target + ".ufi"] for target in service.station.endpoints}
+    recipe = {"schema": 1, "name": "assembly", "station": service.station.instance, "fixtures": fixtures}
+    path.write_text(json.dumps(recipe))
+    loaded = Recipe.load(path, service.station, set(files.values()))
+    assert loaded.scanned({"power": " UNIT-01 "}) == {"power": "UNIT-01"}
+    with pytest.raises(ValueError, match="PRODUCTION_SCAN"):
+        loaded.scanned({"power": "UNIT-01", "chassis": "UNIT-01"})
+    path.write_text(json.dumps(dict(recipe, fixtures={"wrong-device": files["power.ufi"]})))
+    with pytest.raises(ValueError, match="PRODUCTION_RECIPE"):
+        Recipe.load(path, service.station, set(files.values()))
+
+
+def test_native_production_batch_links_labels_to_verified_targets(native):
+    import json
+    from uff_host.deployment.models import RunState
+    from uff_studio.application.production import Batch, Recipe, trace_rows
+    from uff_studio.runtime.dispatch import DispatchContext, DispatchSession
+
+    root, service = native
+    files = {a["name"]: a["digest"] for a in service.ws.artifacts()}
+    fixtures = {t: files[t + ".ufi"] for t in service.station.endpoints}
+    context = DispatchContext.from_station(service.ws, service.station)
+    path = root / "batch.json"
+    path.write_text(json.dumps({"schema": 1, "name": "assembly", "station": context.station_id,
+                                "fixtures": fixtures}))
+    recipe = Recipe.load(path, service.station, set(files.values()))
+    executor = context.executor("independent")
+    plan = executor.plan(fixtures)
+    labels = {"power": "POWER-01", "chassis": "CHASSIS-02"}
+    batch = Batch.prepare(recipe, labels, plan)
+    frame = DispatchSession(context).run(lambda *_: None, plan=plan, operator="operator", batch=batch)
+    assert frame.state == RunState.COMPLETED
+    assert frame.confirmed == set(labels)
+    trace = trace_rows(context)
+    assert {row["target"]: row["serial_label"] for row in trace} == labels
+    assert {(row["run"], row["state"]) for row in trace} == {(frame.run_id, "succeeded")}

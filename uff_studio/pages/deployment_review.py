@@ -43,7 +43,7 @@ class DeploymentReview(QWizard):
         return not (self.currentId() == 4 and self.ask_operator and not self.operator.text().strip())
 
 
-def fleet_review(plan):
+def plan_review(plan):
     data = json.loads(plan.canonical_bytes())
     return (
         {"station": plan.station_id, "station_revision": plan.station_revision, "devices": data["devices"]},

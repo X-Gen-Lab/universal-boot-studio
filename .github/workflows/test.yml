@@ -58,7 +58,7 @@ jobs:
         run: python -m pytest -q --junitxml=qualification.xml tests
       - name: Windows desktop, artifact, runtime and TCP contracts
         if: runner.os == 'Windows'
-        run: python -m pytest -q --junitxml=qualification.xml tests/test_application.py tests/test_tcp.py tests/test_ui.py tests/test_workbench.py -k "not test_gui_update_preflight_and_confirmation and not test_deployment_center_native"
+        run: python -m pytest -q --junitxml=qualification.xml tests/test_application.py tests/test_tcp.py tests/test_ui.py tests/test_workbench.py -k "not test_gui_update_preflight_and_confirmation and not test_deployment_center_native and not test_native_production_batch"
       - name: Reject unexpectedly skipped or missing mandatory tests
         run: python scripts/check_results.py qualification.xml
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

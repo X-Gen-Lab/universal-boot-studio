@@ -8,10 +8,13 @@ from queue import Empty, Queue
 from time import monotonic
 from uuid import uuid4
 
+from uff_host.deployment.executor import NativeDeviceExecutor
 from uff_host.deployment.fleet import NativeFleetExecutor
 from uff_host.deployment.interlock import NativeInterlock
 from uff_host.deployment.models import Approval, RunState, TaskState
 from uff_host.persistence.station import StationStore
+
+from ..application.production import recover_batch_link
 
 RUNNING = {RunState.RUNNING, RunState.PAUSING}
 RESUMABLE = {TaskState.PAUSED, TaskState.RECOVERING, TaskState.BLOCKED}
@@ -42,7 +45,12 @@ class DispatchContext:
                    Path(database or base + ".sqlite3").resolve(),
                    Path(interlock or base + ".native-hold.json").resolve(), project, revision)
 
-    def executor(self):
+    def executor(self, policy="protected_fleet"):
+        if policy == "independent":
+            return NativeDeviceExecutor(self.project_id, self.workspace, self.station_file,
+                                        self.native, revision=self.revision)
+        if policy != "protected_fleet":
+            raise ValueError("DEPLOYMENT_PLAN")
         return NativeFleetExecutor(self.project_id, self.workspace, self.station_file,
                                    self.native, revision=self.revision, interlock=NativeInterlock(self.interlock))
 
@@ -150,19 +158,27 @@ class DispatchSession:
         self.context = context
         self.commands = Queue()
 
-    def run(self, notify, *, plan=None, operator=None, run_id=None, first=None):
+    def run(self, notify, *, plan=None, operator=None, run_id=None, first=None, batch=None):
         store = self.context.store()
-        fleet = self.context.executor()
         if plan is None:
             plan = store.plan(run_id)
         if plan.project_id != self.context.project_id:
             raise ValueError("DEPLOYMENT_PROJECT")
-        with fleet.scheduler(store).open() as scheduler:
+        executor = self.context.executor(plan.policy)
+        with executor.scheduler(store).open() as scheduler:
             if run_id is None:
                 approval = self._approval(plan, store, operator)
-                run_id = scheduler.submit(plan, approval, uuid4().hex).id
+                if batch:
+                    if batch.plan_digest != plan.digest or plan.policy != "independent":
+                        raise ValueError("PRODUCTION_BINDING")
+                    batch.register(self.context.workspace, plan.project_id, operator)
+                run_id = scheduler.submit(plan, approval, batch.id if batch else uuid4().hex).id
+                if batch:
+                    batch.link(self.context.workspace, run_id)
                 scheduler.start(run_id)
             else:
+                if plan.policy == "independent":
+                    recover_batch_link(self.context.workspace, store, plan, run_id)
                 scheduler.attach(run_id)
             projection = RunProjection(plan, run_id)
             if first is not None:

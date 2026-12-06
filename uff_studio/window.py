@@ -32,6 +32,7 @@ from uff_host.api import DeviceError, Rejected, Station
 from .application.devices import conflicting_targets, inspect_serial, scan, serial_ports
 from .pages.devices import DeviceCenter
 from .pages.diagnostics import DiagnosticsPage
+from .pages.production import ProductionPage
 from .pages.boards import BoardsPage
 from .pages.history import HistoryPage
 from .pages.firmware import FirmwarePage
@@ -277,10 +278,17 @@ class Window(QMainWindow):
         layout.addWidget(self.deployment_tabs, 1)
         self.deployments_page = DeploymentsPage(self.t, self.textbind, self.launch, self.confirm, self.details)
         self.tasks.idle.connect(self.deployments_page.idle)
-        self.add_tab(self.deployment_tabs, self.deployments_page, "fleet_tab")
+        self.add_tab(self.deployment_tabs, self.deployments_page, "managed_deployment")
         single = QWidget()
         self.make_upgrade(QVBoxLayout(single))
         self.add_tab(self.deployment_tabs, single, "upgrade")
+        self.production_page = ProductionPage(self.t, self.textbind, self.button, self.launch,
+                                              self.launch_read, self.run_batch)
+        self.add_tab(self.deployment_tabs, self.production_page, "production")
+
+    def run_batch(self, **options):
+        self.open_page("deployments", 0)
+        self.deployments_page._start_session(**options)
 
     def navigate_to_row(self, row):
         if row >= 0:
@@ -391,6 +399,8 @@ class Window(QMainWindow):
         for action in self.actions:
             action.setEnabled(self.worker is None)
         self.pause_btn.setEnabled(bool(self.worker and self.worker.request.can_pause))
+        self.production_page.busy = self.worker is not None
+        self.production_page.update_controls()
         self.deployments_page.busy = self.worker is not None
         self.deployments_page.update_controls()
         self.show_activity()
@@ -543,6 +553,7 @@ class Window(QMainWindow):
         context = DispatchContext.from_station(self.ws, station, binding)
         self.deployments_page.configure(context, release_artifacts)
         self.diagnostics_page.configure(self.ws, context)
+        self.production_page.configure(context, station, arts)
         self.update_fleet_action()
         self.device_center.configure(station)
         self.combo(self.target, [(n, n) for n in endpoints])
