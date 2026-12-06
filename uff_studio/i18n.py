@@ -1,6 +1,11 @@
 """Stable machine codes stay in reports. Human-facing strings switch live."""
 
 ROWS = """
+diagnostic_transaction|事务 ID|Transaction ID
+diagnostic_problems_only|仅警告|Warnings only
+diagnostic_warning|警告|Warning
+diagnostic_info|信息|Info
+severity|级别|Severity
 managed_deployment|计划与运行|Plans and runs
 production|量产工位|Production
 production_native_note|仅用于 Native 工位软件验收。扫码标签用于追溯，实际硬件身份和互锁需要独立验证。|Native software qualification only. Scanned labels support traceability. Physical identity and interlocks require independent validation.

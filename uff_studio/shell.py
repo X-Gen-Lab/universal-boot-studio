@@ -1,7 +1,7 @@
 """Qt workbench chrome. Views and controllers supply the projected objects."""
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QKeySequence
+from PySide6.QtGui import QIcon, QKeySequence
 from PySide6.QtWidgets import (
     QComboBox, QDockWidget, QFrame, QLabel, QLineEdit, QListWidget,
     QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QStackedWidget,
@@ -18,7 +18,7 @@ class ActivityDelegate(QStyledItemDelegate):
     def paint(self, painter, option, index):
         cell = QStyleOptionViewItem(option)
         self.initStyleOption(cell, index)
-        icon = cell.icon
+        icon = QIcon(cell.icon)
         cell.icon = type(icon)()
         cell.text = ""
         style = cell.widget.style()

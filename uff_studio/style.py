@@ -29,6 +29,17 @@ def sheet(dark):
             border-radius:4px;selection-background-color:{selected};selection-color:{ink};}}
         QLineEdit,QComboBox {{padding:6px;min-height:18px;}}
         QTableView {{alternate-background-color:{alt};}}
+        QTabWidget::pane {{border:1px solid {rule};background:{bg};}}
+        QTabBar::tab {{background:{alt};color:{dim};padding:7px 10px;border-top:2px solid transparent;}}
+        QTabBar::tab:selected {{background:{panel};color:{ink};border-top-color:{accent};}}
+        QTabBar::tab:hover {{color:{ink};}}
+        QScrollArea {{border:none;background:{bg};}}
+        QScrollBar:vertical {{width:11px;background:{alt};}}
+        QScrollBar:horizontal {{height:11px;background:{alt};}}
+        QScrollBar::handle {{background:{rule};border-radius:4px;min-height:24px;min-width:24px;}}
+        QScrollBar::handle:hover {{background:{dim};}}
+        QScrollBar::add-line,QScrollBar::sub-line {{height:0;width:0;}}
+        QScrollBar::add-page,QScrollBar::sub-page {{background:transparent;}}
         QHeaderView::section {{background:{alt};color:{dim};padding:7px;border:none;border-bottom:1px solid {rule};}}
         QPushButton,QToolButton {{background:{panel};border:1px solid {rule};padding:7px 11px;border-radius:4px;}}
         QPushButton:hover,QToolButton:hover {{border-color:{accent};}}

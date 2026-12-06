@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from PySide6.QtWidgets import (
-    QComboBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget,
+    QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget,
 )
 
 from ..application.diagnostics import CATEGORY_FILTERS, PAGE_SIZE, event_page
@@ -30,9 +30,10 @@ class DiagnosticsPage(QWidget):
                 box.addItem(text(key), key)
                 bind(lambda label, box=box, index=index: box.setItemText(index, label), key)
             box.currentIndexChanged.connect(self.clear)
-        self.scope, self.target, self.kind, self.since = [QLineEdit() for _ in range(4)]
+        self.scope, self.target, self.kind, self.since, self.transaction = [QLineEdit() for _ in range(5)]
         for field, key in ((self.scope, "diagnostic_scope"), (self.target, "diagnostic_target"),
-                           (self.kind, "diagnostic_kind"), (self.since, "diagnostic_since")):
+                           (self.kind, "diagnostic_kind"), (self.since, "diagnostic_since"),
+                           (self.transaction, "diagnostic_transaction")):
             bind(field.setPlaceholderText, key)
             field.textChanged.connect(self.clear)
             field.returnPressed.connect(self.reload)
@@ -41,12 +42,15 @@ class DiagnosticsPage(QWidget):
             filters.addWidget(widget, 1)
         layout.addLayout(filters)
         controls = QHBoxLayout()
-        for widget in (self.kind, self.since, button("refresh", self.reload, True),
+        self.problems_only = QCheckBox()
+        bind(self.problems_only.setText, "diagnostic_problems_only")
+        self.problems_only.toggled.connect(self.clear)
+        for widget in (self.kind, self.since, self.transaction, self.problems_only, button("refresh", self.reload, True),
                        button("export_diagnostics", self.export)):
             controls.addWidget(widget)
         layout.addLayout(controls)
 
-        self.table = Table(["observed_at", "job", "target", "diagnostic_kind", "sequence", "task"], text)
+        self.table = Table(["observed_at", "job", "target", "diagnostic_kind", "sequence", "severity"], text)
         self.table.selectionModel().currentChanged.connect(self.show_detail)
         layout.addWidget(self.table, 1)
         controls = QHBoxLayout()
@@ -88,14 +92,15 @@ class DiagnosticsPage(QWidget):
             return
         workspace, context, generation = self.workspace, self.context, self.generation
         args = (self.source.currentData(), self.scope.text().strip(), self.category.currentData(),
-                self.target.text().strip(), self.kind.text().strip(), before[-1], self.since.text().strip())
+                self.target.text().strip(), self.kind.text().strip(), before[-1], self.since.text().strip(),
+                self.transaction.text().strip().casefold(), self.problems_only.isChecked())
 
         def done(rows):
             if generation != self.generation:
                 return
             self.rows, self.before, self.older = rows[:PAGE_SIZE], before, len(rows) > PAGE_SIZE
             self.table.replace([dict(row, observed_at=row["stamp"], job=row["subject"],
-                                     diagnostic_kind=self.text(row["kind"])) for row in self.rows])
+                                     diagnostic_kind=self.text(row["kind"]), severity=self.text(row["severity"])) for row in self.rows])
             self.update_controls()
 
         self.launch(lambda _: event_page(workspace, context, *args), done)
@@ -111,7 +116,7 @@ class DiagnosticsPage(QWidget):
         self.update_controls()
         row = self.table.chosen()
         if row:
-            self.details({key: row[key] for key in ("sequence", "kind", "target", "task", "attempt", "payload")
+            self.details({key: row[key] for key in ("sequence", "kind", "severity", "target", "task", "attempt", "payload")
                           if row[key] != ""})
 
     def open_run(self):
@@ -124,11 +129,12 @@ class DiagnosticsPage(QWidget):
             return
         path, _ = QFileDialog.getSaveFileName(self, self.text("export_diagnostics"), "", "*.json")
         if path:
-            rows, workspace = self.rows, self.workspace
+            rows, workspace, context = self.rows, self.workspace, self.context
 
             def save(_):
                 output = Path(path).resolve()
-                if any(output.is_relative_to(root) for root in (workspace.meta, workspace.root / "artifacts")):
+                if (any(output.is_relative_to(root) for root in (workspace.meta, workspace.root / "artifacts"))
+                        or (context and output in {context.database, context.interlock})):
                     raise ValueError("OUTPUT_OVERLAP")
                 write_atomic(output, json.dumps({"schema": 1, "events": rows}, indent=2).encode("utf-8"))
                 return {"file": str(output)}

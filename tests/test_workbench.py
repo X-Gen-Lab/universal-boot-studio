@@ -61,6 +61,10 @@ def test_diagnostics_page_uses_bounded_cursor_over_large_journal(tmp_path):
     older = event_page(ws, None, "diagnostic_legacy", job, "diagnostic_protocol", "power", before=cursor)
     assert older[0]["sequence"] == 100000 - PAGE_SIZE * 2
     assert event_page(ws, None, "diagnostic_legacy", job, "diagnostic_protocol", "other") == []
+    ws.record(job, "blocked", {"transaction": 36, "detail": "/key-path"})
+    warning, = event_page(ws, None, "diagnostic_legacy", job, transaction="0x24", problems_only=True)
+    assert warning["payload"] == {"transaction": 36}
+    assert warning["severity"] == "diagnostic_warning"
 
 
 def test_managed_diagnostics_scope_isolated(tmp_path):

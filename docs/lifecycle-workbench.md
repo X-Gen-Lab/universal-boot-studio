@@ -25,7 +25,7 @@ Each fixture is a registered Native target. Set its imported UFI file digest in 
 {
   "schema": 1,
   "name": "engineering-bench",
-  "station": "demo-robot-001",
+  "station": "native-bench",
   "fixtures": {
     "power": "<Power UFI SHA-256>",
     "chassis": "<Chassis UFI SHA-256>"

@@ -16,6 +16,7 @@ CATEGORY_FILTERS = {
         (e.kind IN ('run_state','task_state') AND json_extract(CAST({payload} AS TEXT),'$.to') IN
         ('blocked','recovering','failed','blocked_safety','failed_held')))""",
 }
+PROBLEM_MATCH = CATEGORY_FILTERS["diagnostic_problems"].removeprefix(" AND ")
 EVIDENCE = frozenset({
     "direction", "command", "request", "attempt", "size", "status", "transaction",
     "phase", "stage", "received", "committed", "total", "manifest_digest",
@@ -25,7 +26,7 @@ EVIDENCE = frozenset({
 
 
 def event_page(workspace, context, source, scope="", category="diagnostic_events", target="",
-               kind="", before=None, since=""):
+               kind="", before=None, since="", transaction="", problems_only=False):
     """Return newest-first rows; the continuation excludes concurrent inserts."""
     if since:
         at = datetime.fromisoformat(since.replace("Z", "+00:00"))
@@ -51,6 +52,13 @@ def event_page(workspace, context, source, scope="", category="diagnostic_events
         bindings = []
         scope_field, target_field = "e.job", "json_extract(j.plan,'$.target')"
     query += CATEGORY_FILTERS[category].format(payload=payload)
+    problem = PROBLEM_MATCH.format(payload=payload)
+    if problems_only and category != "diagnostic_problems":
+        query += " AND " + problem
+    if transaction:
+        query += f" AND (CAST({payload} AS TEXT) -> '$.transaction')=?"
+        bindings.append(str(int(transaction, 16) if transaction.startswith("0x") else int(transaction)))
+
     for field, value in ((scope_field, scope), (target_field, target), ("e.kind", kind)):
         if value:
             query += f" AND {field}=?"
@@ -62,6 +70,8 @@ def event_page(workspace, context, source, scope="", category="diagnostic_events
     if before is not None:
         query += " AND e.rowid<?"
         bindings.append(before)
+    query = query.replace("SELECT e.rowid AS cursor", f"SELECT CASE WHEN {problem} THEN 1 ELSE 0 END AS problem,"
+                          "e.rowid AS cursor", 1)
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=3)) as conn:
         conn.row_factory = sqlite3.Row
         rows = [dict(row) for row in conn.execute(query + " ORDER BY e.rowid DESC LIMIT ?", (*bindings, PAGE_SIZE + 1))]
@@ -69,6 +79,7 @@ def event_page(workspace, context, source, scope="", category="diagnostic_events
         stamp = row["stamp"]
         if isinstance(stamp, int):
             row["stamp"] = datetime.fromtimestamp(stamp / 1000, timezone.utc).isoformat(timespec="milliseconds")
+        row["severity"] = "diagnostic_warning" if row.pop("problem") else "diagnostic_info"
         raw = json.loads(row["payload"])
         row["payload"] = {key: value for key, value in raw.items()
                           if key in EVIDENCE and isinstance(value, (str, int, bool, type(None)))}

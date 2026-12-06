@@ -82,6 +82,7 @@ class ReleaseEditor(QDialog):
         self.version.setText(spec["version"])
         self.sequence.setText(str(spec["sequence"]))
         self.key_id.setText(str(key_id))
+        self.key.clear()
         self.members.setRowCount(0)
         for index, item in enumerate(spec["components"]):
             self.add_row()

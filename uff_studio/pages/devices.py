@@ -11,7 +11,7 @@ class DeviceCenter(QWidget):
     def __init__(self, text, bind, button, load, inspect, inspect_all, details):
         super().__init__()
         self.text, self.details = text, details
-        self.station, self.observed, self.last = None, {}, {}
+        self.station, self.native, self.observed, self.last = None, None, {}, {}
         self.layout = QVBoxLayout(self)
         self.layout.setContentsMargins(0, 0, 0, 0)
         controls = QHBoxLayout()
@@ -19,7 +19,8 @@ class DeviceCenter(QWidget):
             controls.addWidget(button(key, action, key == "probe"))
         controls.addStretch()
         self.layout.addLayout(controls)
-        self.endpoints = Table(["target", "kind", "address", "state", "observed_at"], text)
+        self.endpoints = Table(["target", "kind", "address", "state", "observed_at"],
+                               lambda key: text("connection_state" if key == "state" else key))
         self.layout.addWidget(self.endpoints, 2)
         self.pages = QTabWidget()
         columns = {
@@ -43,8 +44,9 @@ class DeviceCenter(QWidget):
         self.endpoints.activated.connect(lambda _: self.inspect_selected())
 
     def configure(self, station):
-        if station is not self.station:
-            self.station, self.observed, self.last = station, {}, {}
+        native = station.native if station else None
+        if (station, native) != (self.station, self.native):
+            self.station, self.native, self.observed, self.last = station, native, {}, {}
         self.refresh(force=True)
 
     def apply(self, station, observations):
