@@ -67,6 +67,19 @@ jobs:
           name: qualification-${{ matrix.os }}-py${{ matrix.python }}
           path: qualification.xml
           if-no-files-found: error
+      - name: Build and verify a platform-specific offline installation
+        if: matrix.python == '3.11'
+        shell: bash
+        run: |
+          python scripts/build_offline.py offline-dist
+          python -m zipfile -e offline-dist/*.zip offline-install
+          python offline-install/install.py offline-environment --smoke
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: matrix.python == '3.11'
+        with:
+          name: offline-${{ matrix.os }}-py${{ matrix.python }}
+          path: offline-dist/*
+          if-no-files-found: error
   rebuild:
     name: Verify both published wheels against upstream source
     runs-on: ubuntu-24.04
