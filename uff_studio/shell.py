@@ -3,7 +3,7 @@
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
-    QComboBox, QDockWidget, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+    QComboBox, QDockWidget, QFrame, QLabel, QLineEdit, QListWidget,
     QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QStackedWidget,
     QStyle, QStyleOptionViewItem, QStyledItemDelegate, QToolBar, QTreeWidget, QVBoxLayout, QWidget,
 )
@@ -36,15 +36,11 @@ def dock(window, name, title, area):
 
 
 def build_shell(self):
-    center = QWidget()
-    root = QHBoxLayout(center)
-    root.setContentsMargins(0, 0, 0, 0)
-    root.setSpacing(0)
-    rail = QWidget()
+    rail = QToolBar()
     rail.setObjectName("rail")
     rail.setFixedWidth(54)
-    left = QVBoxLayout(rail)
-    left.setContentsMargins(4, 6, 4, 6)
+    rail.setMovable(False)
+    rail.setFloatable(False)
     self.nav = QListWidget()
     self.nav.setObjectName("nav")
     self.nav.setItemDelegate(ActivityDelegate(self.nav))
@@ -55,7 +51,8 @@ def build_shell(self):
              QStyle.SP_FileDialogDetailedView)
     for index, icon in enumerate(icons):
         self.nav.item(index).setIcon(self.style().standardIcon(icon))
-    left.addWidget(self.nav)
+    rail.addWidget(self.nav)
+    self.addToolBar(Qt.LeftToolBarArea, rail)
     self.objects_dock = dock(self, "objects", "objects", Qt.LeftDockWidgetArea)
     self.objects_tree = QTreeWidget()
     self.objects_tree.setHeaderHidden(True)
@@ -65,9 +62,7 @@ def build_shell(self):
     self.objects_dock.setMinimumWidth(182)
     self.resizeDocks([self.objects_dock], [218], Qt.Horizontal)
     self.stack = QStackedWidget()
-    root.addWidget(rail)
-    root.addWidget(self.stack, 1)
-    self.setCentralWidget(center)
+    self.setCentralWidget(self.stack)
     self.nav.currentRowChanged.connect(self.navigate_to_row)
 
     bar = QToolBar()
@@ -146,6 +141,7 @@ def build_shell(self):
     self.activity = QLabel()
     self.statusBar().addPermanentWidget(self.activity)
     self.setDockNestingEnabled(True)
+
 
 def add_page(self, name):
     page = QWidget()

@@ -93,3 +93,11 @@ The station database and Native interlock default to the Fleet journal path with
 调度中心的新设备写入仅在文件型 Native 工位上启用。Windows 验证桌面、项目隔离、双语投影和等待诊断。Linux 与 macOS 另验证实际 C Native 整机调度、任务暂停和同一 Run 的恢复。物理工位、真实供电和独立硬件互锁待 HIL 验收。
 
 Windows exercises the desktop projection, project scope and wait diagnostics. Linux and macOS also exercise staged Native deployment, pause and recovery. Physical safety and power qualification remain pending.
+
+## 生命周期工作台 / Lifecycle workbench
+
+七个入口覆盖工作台、设备、固件、发布、部署、诊断和历史。可从设备页读取已配置目标，从固件页构建并核验签名镜像，并从诊断页按任务或运行分页查询 Host 的持久化事件。部署中心还提供文件型 Native 工位的扫码批次验收。
+
+The seven workbench views cover overview, devices, firmware, releases, deployments, diagnostics and history. Query registered targets, build and verify artifacts, page through Host journal records, and qualify scanned batches on a file-backed Native station.
+
+[交付验收与量产模板 / Qualification and fixture recipes](docs/lifecycle-workbench.md) · [离线安装 / Offline installation](docs/offline-install.md)

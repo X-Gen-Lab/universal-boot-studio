@@ -126,3 +126,24 @@ def test_native_production_batch_links_labels_to_verified_targets(native):
     trace = trace_rows(context)
     assert {row["target"]: row["serial_label"] for row in trace} == labels
     assert {(row["run"], row["state"]) for row in trace} == {(frame.run_id, "succeeded")}
+
+
+def test_deployment_review_requires_final_approval_and_operator():
+    from PySide6.QtWidgets import QApplication, QWizard
+    from uff_studio.pages.deployment_review import DeploymentReview
+
+    app = QApplication.instance() or QApplication([])
+    wizard = DeploymentReview(str, ({"station": "fixture"}, {}, {}, {}), ask_operator=True)
+    wizard.show()
+    for page in range(4):
+        assert wizard.currentId() == page
+        wizard.next()
+    assert not wizard.button(QWizard.FinishButton).isEnabled()
+    wizard.approved.setChecked(True)
+    wizard.operator.setText("   ")
+    assert not wizard.validateCurrentPage()
+    wizard.operator.setText("operator-1")
+    app.processEvents()
+    assert wizard.button(QWizard.FinishButton).isEnabled()
+    assert wizard.validateCurrentPage()
+    wizard.close()

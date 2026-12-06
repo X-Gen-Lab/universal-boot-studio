@@ -1,10 +1,13 @@
 """Read-only signed and raw artifact evidence rendered as explicit views."""
 
 import json
+from types import SimpleNamespace
 
-from PySide6.QtWidgets import QPlainTextEdit, QTabWidget
+from PySide6.QtWidgets import QPlainTextEdit, QScrollArea, QTabWidget
+from uff_host.deployment.models import Task, TaskDependency
 
 from ..widgets import Table
+from .deployment_views import PlanGraph
 
 
 class ArtifactDetails(QTabWidget):
@@ -19,9 +22,16 @@ class ArtifactDetails(QTabWidget):
         else:
             self.secondary = QPlainTextEdit()
             self.secondary.setReadOnly(True)
-        for widget, key in ((self.summary, "artifact_overview"),
-                            (self.secondary, "signed_dependencies" if release else "payload_preview"),
-                            (self.manifest, "manifest")):
+        tabs = [(self.summary, "artifact_overview"),
+                (self.secondary, "signed_dependencies" if release else "payload_preview")]
+        if release:
+            self.graph = PlanGraph(text)
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setWidget(self.graph)
+            tabs.append((scroll, "dag_view"))
+        tabs.append((self.manifest, "manifest"))
+        for widget, key in tabs:
             index = self.addTab(widget, "")
             bind(lambda label, i=index: self.setTabText(i, label), key)
 
@@ -33,6 +43,9 @@ class ArtifactDetails(QTabWidget):
             self.secondary.replace([dict(c, digest=c["sha256"],
                                          requires=json.dumps(c["requires"], ensure_ascii=False))
                                     for c in ordered])
+            tasks = tuple(Task(c["name"], c["name"], dependencies=tuple(
+                TaskDependency(target) for target in c["requires"])) for c in ordered)
+            self.graph.show_plan(SimpleNamespace(tasks=tasks), {task.id: "release_verified" for task in tasks})
             summary = {**row, **{k: manifest[k] for k in ("fleet", "version", "sequence")},
                        "manifest_digest": data["manifest_digest"], "verification": "release_verified"}
         else:
@@ -47,5 +60,6 @@ class ArtifactDetails(QTabWidget):
         self.manifest.clear()
         if self.release:
             self.secondary.replace([])
+            self.graph.clear()
         else:
             self.secondary.clear()
