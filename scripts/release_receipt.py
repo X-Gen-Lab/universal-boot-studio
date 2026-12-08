@@ -30,7 +30,7 @@ def release_tag(version):
 
 def collect_offline(folder, dist, lock, commit):
     assets = []
-    platforms = {"ubuntu-24.04": "linux", "macos-latest": "darwin", "windows-latest": "win32"}
+    platforms = {"ubuntu-24.04": "linux", "macos-15": "darwin", "windows-latest": "win32"}
     for job, platform in platforms.items():
         archive, = (folder / f"offline-{job}-py3.11").glob("*.zip")
         digest = sha256(archive)
@@ -94,7 +94,7 @@ def main():
                and job["conclusion"] == "success" for job in jobs):
         raise ValueError("Missing SDK rebuild")
     results = []
-    for os_name in ("ubuntu-24.04", "macos-latest", "windows-latest"):
+    for os_name in ("ubuntu-24.04", "macos-15", "windows-latest"):
         for python in ("3.11", "3.13"):
             name = f"studio ({os_name}, {python})"
             job = next(j for j in jobs if j["name"] == name and j["conclusion"] == "success")
