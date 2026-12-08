@@ -5,6 +5,8 @@ from pathlib import Path
 import tempfile
 
 from uff_host.api import Rejected
+
+from ..files import copy_atomic, write_atomic
 from uff_tools.api import (
     ImageRequest,
     build_image,
@@ -91,6 +93,24 @@ class ToolsGateway:
             source = Path(tmp) / "release.json"
             source.write_text(json.dumps(dict(config, components=members)), encoding="utf-8")
             return self.release(source, key_id, key)
+
+    def _export_path(self, destination):
+        output = Path(destination).resolve()
+        if any(output.is_relative_to(path) for path in (self.ws.root / "artifacts", self.ws.meta)):
+            raise Rejected("OUTPUT_OVERLAP")
+        return output
+
+    def export_image(self, digest, destination):
+        output = self._export_path(destination)
+        with self.ws.snapshot(digest) as source:
+            copy_atomic(source, output)
+        return {"file": str(output), "digest": digest}
+
+    def export_manifest(self, digest, destination):
+        output = self._export_path(destination)
+        result = self.inspect(digest, "ufr")
+        write_atomic(output, json.dumps(result, indent=2).encode("utf-8"))
+        return {"file": str(output), "manifest_digest": result["manifest_digest"]}
 
     def compare_images(self, left, right):
         """Compare payload offsets independently of signature bytes and envelope lengths."""

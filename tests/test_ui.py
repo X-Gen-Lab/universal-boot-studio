@@ -12,10 +12,10 @@ from conftest import artifact
 
 def wait(app, window):
     end = time.monotonic() + 20
-    while window.worker is not None and time.monotonic() < end:
+    while window.operations.active and time.monotonic() < end:
         app.processEvents()
         time.sleep(0.004)
-    assert window.worker is None
+    assert not window.operations.active
 
 
 def test_live_language_worker_and_restore(bench):
@@ -317,3 +317,62 @@ def test_deployment_center_native_pauses_and_resumes_same_run(native, monkeypatc
     assert page.frame.run_id == run_id
     window.close()
     window.deleteLater()
+
+
+def test_independent_queries_and_compute_complete_during_a_deployment_lane(bench):
+    from threading import Event
+    from uff_studio.runtime.operations import Operation
+
+    _, service = bench
+    app = QApplication.instance() or QApplication([])
+    window = Window(service.ws, service.station, "en")
+    gate = Event()
+    results = []
+
+    def hold(_):
+        assert gate.wait(10)
+
+    try:
+        assert window.launch(hold, lambda _: None)
+        assert not window.operations.available(Operation.CHANGE_CONTEXT)
+        assert window.launch_read(lambda _: "journal", results.append)
+        assert window.launch_compute(lambda _: "compare", results.append)
+        deadline = time.monotonic() + 6
+        while len(results) < 2 and time.monotonic() < deadline:
+            app.processEvents()
+            time.sleep(.004)
+        assert set(results) == {"journal", "compare"} and window.worker is not None
+        assert not window.launch(lambda _: "second write")
+    finally:
+        gate.set()
+        wait(app, window)
+        window.close()
+        window.deleteLater()
+
+
+def test_background_failure_does_not_leak_after_project_switch(bench):
+    from threading import Event
+
+    _, service = bench
+    app = QApplication.instance() or QApplication([])
+    window = Window(service.ws, service.station, "en")
+    projects = window.projects
+    other = projects.create("Other")
+    gate = Event()
+
+    def stale(_):
+        assert gate.wait(10)
+        raise RuntimeError("old project evidence")
+
+    try:
+        assert window.launch_read(stale)
+        window.activate_project(projects, other)
+        gate.set()
+        wait(app, window)
+        assert not any(kind == "error" for _, kind, _ in window.logs)
+        assert window.project_id == other
+    finally:
+        gate.set()
+        wait(app, window)
+        window.close()
+        window.deleteLater()

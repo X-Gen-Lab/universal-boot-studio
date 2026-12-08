@@ -29,7 +29,8 @@ from PySide6.QtWidgets import (
 )
 
 from uff_host.api import DeviceError, Rejected, Station
-from .application.context import ApplicationController
+from .application.context import ApplicationController, ProjectInventory
+from .application.navigation import ObjectKind, ObjectRef
 from .application.devices import conflicting_targets, inspect_serial, scan, serial_ports
 from .pages.devices import DeviceCenter
 from .pages.diagnostics import DiagnosticsPage
@@ -38,7 +39,7 @@ from .pages.boards import BoardsPage
 from .pages.history import HistoryPage
 from .pages.firmware import FirmwarePage
 from .pages.artifact_details import ArtifactDetails
-from .runtime.task_controller import TaskController
+from .runtime.operations import Operation, OperationManager
 from .i18n import CAT, tr
 from .projects import Projects
 from .release_editor import ReleaseEditor
@@ -58,15 +59,16 @@ class Window(QMainWindow):
         self.application = ApplicationController(workspace, station, native, deployment_binding)
         self.lang = lang or workspace.setting("language", "zh")
         self.dark = workspace.setting("theme", "dark") == "dark"
-        self.translations, self.actions = [], []
-        self.read_tasks = TaskController(self)
-        self.read_tasks.failed.connect(self.error)
-        self.tasks = TaskController(self)
-        self.tasks.state_changed.connect(self.update_activity)
+        self.translations, self.actions = [], {}
+        self.operations = OperationManager(self.application, self)
+        self.read_tasks = self.operations.queries
+        self.tasks = self.operations.work
+        self.operations.changed.connect(self.update_activity)
+        self.operations.failed.connect(self.error)
         self.tasks.completed.connect(lambda: self.append("done"))
-        self.tasks.failed.connect(self.error)
         self.tasks.event.connect(self.live_event)
-        self.tasks.idle.connect(self.refresh)
+        self.tasks.idle.connect(self.schedule_refresh)
+        self.selection = None
         self.prechecked = None
         self.observation = None
         self.detail_value = None
@@ -138,7 +140,16 @@ class Window(QMainWindow):
         b.clicked.connect(action)
         if primary:
             b.setObjectName("primary")
-        self.actions.append(b)
+        operations = {
+            "choose_station": Operation.CHANGE_CONTEXT, "start": Operation.DEVICE,
+            "resume_action": Operation.DEVICE, "abort_action": Operation.DEVICE,
+            "fleet_run": Operation.DEVICE, "preflight": Operation.DEVICE,
+            "build": Operation.PROJECT_WRITE, "build_source": Operation.PROJECT_WRITE,
+            "import": Operation.PROJECT_WRITE, "compose": Operation.PROJECT_WRITE,
+            "build_release": Operation.PROJECT_WRITE,
+        }
+        if key in operations:
+            self.actions[b] = operations[key]
         return b
 
     def row(self, layout, *items):
@@ -176,7 +187,7 @@ class Window(QMainWindow):
         self.recent.clicked.connect(lambda _: self.details(json.loads(self.recent.chosen()["plan"])))
 
     def make_firmware(self, l):
-        self.firmware_page = FirmwarePage(self.t, self.textbind, self.button, lambda: self.s, self.launch,
+        self.firmware_page = FirmwarePage(self.t, self.textbind, self.button, lambda: self.s, self.launch_compute,
                                           self.build_dialog, self.import_dialog, self.artifact_view,
                                           self.export_artifact, self.source_builder)
         l.addWidget(self.firmware_page)
@@ -278,7 +289,7 @@ class Window(QMainWindow):
 
     def make_history(self, l):
         self.history_page = HistoryPage(lambda: self.lang, lambda: self.ws, self.textbind,
-                                        self.selected, self.launch)
+                                        self.selected, self.launch_read)
         l.addWidget(self.history_page)
 
     def make_deployments(self, layout):
@@ -317,14 +328,15 @@ class Window(QMainWindow):
         for page, rows in self.objects.items():
             if not term and (index < 0 or page != self.pages[index]):
                 continue
-            matches = [(title, data) for title, data in rows if term in (title + " " + str(data)).casefold()]
+            matches = [(title, data, ref) for title, data, ref in rows
+                       if term in (title + " " + ref.key).casefold()]
             if not matches:
                 continue
             root = QTreeWidgetItem(self.objects_tree, [self.t(page)])
             root.setFlags(root.flags() & ~Qt.ItemIsSelectable)
-            for title, data in matches:
+            for title, data, ref in matches:
                 item = QTreeWidgetItem(root, [title])
-                item.setData(0, Qt.UserRole, (page, data))
+                item.setData(0, Qt.UserRole, (ref, data))
             root.setExpanded(True)
 
     def open_first_object(self):
@@ -336,13 +348,28 @@ class Window(QMainWindow):
         value = item.data(0, Qt.UserRole) if item is not None else None
         if not value:
             return
-        page, data = value
-        self.open_page(page)
-        if page == "devices":
+        self.route_object(*value)
+
+    def route_object(self, ref, data=None):
+        if ref.generation != self.application.current.generation:
+            return
+        self.selection = ref
+        self.open_page(ref.kind.value)
+        if ref.kind == ObjectKind.DEVICE:
             self.open_page("devices", 0)
-            self.device_center.target(data["target"])
-        else:
-            self.details(data)
+            self.device_center.target(ref.key)
+        elif ref.kind == ObjectKind.RUN:
+            self.open_run_diagnostics(ref.key)
+        elif ref.kind in {ObjectKind.ARTIFACT, ObjectKind.RELEASE, ObjectKind.JOB}:
+            table = {ObjectKind.ARTIFACT: self.firmware_page.table,
+                     ObjectKind.RELEASE: self.releases, ObjectKind.JOB: self.history_page.table}[ref.kind]
+            key = "id" if ref.kind == ObjectKind.JOB else "digest"
+            for index, row in enumerate(table.records.rows):
+                if row[key] == ref.key:
+                    table.selectRow(index)
+                    break
+            if data is not None:
+                self.details(data)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -385,7 +412,7 @@ class Window(QMainWindow):
         self.lang = self.languages.currentData()
         self.projects.root.configure("language", self.lang)
         self.translate()
-        self.refresh()
+        self.apply_inventory(self.inventory)
 
     def set_theme(self):
         self.dark = not self.dark
@@ -398,14 +425,14 @@ class Window(QMainWindow):
 
     def show_activity(self):
         pending = len(self.tasks.waiting)
-        message = self.t("working" if self.worker else "ready_ui")
+        message = self.t("working" if self.operations.active else "ready_ui")
         if pending:
             message += " · " + self.t("queued_count").format(count=pending)
         self.activity.setText(message + "   ")
 
     def update_activity(self):
-        for action in self.actions:
-            action.setEnabled(self.worker is None)
+        for action, operation in self.actions.items():
+            action.setEnabled(self.operations.available(operation))
         self.pause_btn.setEnabled(bool(self.worker and self.worker.request.can_pause))
         self.production_page.busy = self.worker is not None
         self.production_page.update_controls()
@@ -414,14 +441,23 @@ class Window(QMainWindow):
         self.show_activity()
 
     def launch(self, call, callback=None, *, can_pause=False, queueable=False):
-        accepted = self.tasks.submit(call, callback or self.details, queueable=queueable, can_pause=can_pause)
+        accepted = self.operations.submit(Operation.DEVICE, call, callback or self.details,
+                                          queueable=queueable, can_pause=can_pause)
         if not accepted:
             self.statusBar().showMessage(self.t("close_busy"), 5000)
         return accepted
 
-    def launch_read(self, call, callback):
-        if not self.read_tasks.submit(call, self.application.capture(callback)):
-            self.statusBar().showMessage(self.t("working"), 3000)
+    def launch_read(self, call, callback=None, *, queueable=False):
+        return self.submit_independent(Operation.QUERY, call, callback, queueable=queueable)
+
+    def launch_compute(self, call, callback=None, *, queueable=False):
+        return self.submit_independent(Operation.COMPUTE, call, callback, queueable=queueable)
+
+    def submit_independent(self, operation, call, callback=None, *, queueable=False):
+        if self.operations.submit(operation, call, callback or self.details, queueable=queueable):
+            return True
+        self.statusBar().showMessage(self.t("working"), 3000)
+        return False
 
     def open_run_diagnostics(self, run_id):
         from .runtime.dispatch import DispatchSession
@@ -523,23 +559,33 @@ class Window(QMainWindow):
         box.blockSignals(False)
 
     def refresh(self):
-        arts = self.ws.artifacts()
-        sources = self.ws.sources()
-        jobs = [dict(r, job=r["id"], target=json.loads(r["plan"])["target"]) for r in self.ws.jobs()]
-        pending = [
-            j for j in jobs if j["state"] not in {"success", "failed", "aborted", "rolled_back", "recovery"}
-        ]
+        self.apply_inventory(ProjectInventory.read(self.ws))
+
+    def schedule_refresh(self):
+        workspace = self.ws
+        self.launch_read(lambda _: ProjectInventory.read(workspace), self.apply_inventory, queueable=True)
+
+    def apply_inventory(self, inventory):
+        self.inventory = inventory
+        arts, sources, jobs, pending = inventory.artifacts, inventory.sources, inventory.jobs, inventory.pending
         station = self.s.station
         endpoints = station.endpoints if station else {}
         if station:
             self.station_badge.setText(station.instance)
         else:
             self.station_badge.setText(self.t("unconfigured"))
+        generation = self.application.current.generation
+
+        def reference(kind, key):
+            return ObjectRef(kind, key, generation)
+
         self.objects = {
-            "devices": [(n, {"target": n, "kind": e.kind, "address": e.address}) for n, e in endpoints.items()],
-            "firmware": [(a["name"], a) for a in arts if a["kind"] == "ufi"],
-            "release_page": [(a["name"], a) for a in arts if a["kind"] == "ufr"],
-            "history": [(j["target"] + " · " + j["id"][:10], j) for j in jobs],
+            "devices": [(n, None, reference(ObjectKind.DEVICE, n)) for n in endpoints],
+            "firmware": [(a["name"], a, reference(ObjectKind.ARTIFACT, a["digest"]))
+                         for a in arts if a["kind"] == "ufi"],
+            "release_page": [(a["name"], a, reference(ObjectKind.RELEASE, a["digest"]))
+                             for a in arts if a["kind"] == "ufr"],
+            "history": [(j["target"] + " · " + j["id"][:10], j, reference(ObjectKind.JOB, j["id"])) for j in jobs],
         }
         self.render_objects()
         self.station_label.setText(
@@ -578,6 +624,9 @@ class Window(QMainWindow):
         self.show_activity()
 
     def load_station(self):
+        if not self.operations.available(Operation.CHANGE_CONTEXT):
+            self.error(Rejected("BUSY"))
+            return
         p, _ = QFileDialog.getOpenFileName(self, self.t("choose_station"), "", "*.json")
         if p:
             try:
@@ -587,12 +636,16 @@ class Window(QMainWindow):
                 self.error(exc)
 
     def choose_native(self):
+        if not self.operations.available(Operation.CHANGE_CONTEXT):
+            self.error(Rejected("BUSY"))
+            return
         p, _ = QFileDialog.getOpenFileName(self, self.t("select_native"))
         if p:
             self.application.set_native(p)
             self.station_changed()
 
     def station_changed(self):
+        self.selection = None
         self.detail_value = None
         self.observation = None
         self.inspector.clear()
@@ -609,13 +662,18 @@ class Window(QMainWindow):
         recent = self.ws.rows("select at,kind,data from events order by rowid desc limit 60")
         logs = [(e["at"][11:19], e["kind"], json.loads(e["data"])) for e in reversed(recent)]
         self.logs, self.detail_value, self.observation = logs, None, None
+        self.selection = None
         self.fleet_bind.setChecked(False)
         self.clear_preflight()
         self.inspector.clear()
         self.translate()
-        self.refresh()
+        self.apply_inventory(ProjectInventory([], [], [], []))
+        self.schedule_refresh()
 
     def switch_workspace(self):
+        if not self.operations.available(Operation.CHANGE_CONTEXT):
+            self.error(Rejected("BUSY"))
+            return
         path = QFileDialog.getExistingDirectory(self, self.t("select_workspace"))
         if path:
             try:
@@ -625,6 +683,9 @@ class Window(QMainWindow):
                 self.error(exc)
 
     def select_project(self):
+        if not self.operations.available(Operation.CHANGE_CONTEXT):
+            self.error(Rejected("BUSY"))
+            return
         choices = [(Projects.DEFAULT, self.t("project_default"))]
         choices.extend((row["id"], row["name"]) for row in self.projects.names())
         labels = [f"{name} ({project_id})" for project_id, name in choices]
@@ -640,6 +701,9 @@ class Window(QMainWindow):
                     self.error(exc)
 
     def new_project(self):
+        if not self.operations.available(Operation.CHANGE_CONTEXT):
+            self.error(Rejected("BUSY"))
+            return
         name, ok = QInputDialog.getText(self, self.t("new_project"), self.t("project_name"))
         if ok:
             try:
@@ -685,30 +749,22 @@ class Window(QMainWindow):
                 if self.firmware_page.table.chosen() == row:
                     self.firmware_page.evidence.show_data(row, data)
                 self.details(data)
-            self.launch(lambda _: self.s.firmware_details(row["digest"], pub), show)
+            tools = self.s.tools
+            self.launch_read(lambda _: tools.firmware_details(row["digest"], pub), show)
 
     def export_artifact(self):
         row = self.selected(self.firmware_page.table)
         if row:
             dest, _ = QFileDialog.getSaveFileName(self, self.t("export"), row["name"], "*.ufi")
             if dest:
-
-                def save(_):
-                    if Path(dest).resolve().is_relative_to(self.ws.store):
-                        raise Rejected("OUTPUT_OVERLAP")
-                    with self.ws.snapshot(row["digest"]) as p:
-                        from .files import copy_atomic
-
-                        copy_atomic(p, Path(dest))
-                    return {"file": dest, "digest": row["digest"]}
-
-                self.launch(save)
+                tools = self.s.tools
+                self.launch_read(lambda _: tools.export_image(row["digest"], dest))
 
     def compose_release(self):
         if not self.s.station:
             self.error(Rejected("STATION"))
             return
-        images = [a for a in self.ws.artifacts() if a["kind"] == "ufi"]
+        images = [a for a in self.inventory.artifacts if a["kind"] == "ufi"]
         dialog = ReleaseEditor(self.t, images, list(self.s.station.endpoints), self)
         if dialog.exec() == QDialog.Accepted:
             try:
@@ -734,7 +790,8 @@ class Window(QMainWindow):
                 if self.releases.chosen() == row:
                     self.release_evidence.show_data(row, data)
                 self.details(data)
-            self.launch(lambda _: self.s.inspect(row["digest"], "ufr"), show)
+            tools = self.s.tools
+            self.launch_read(lambda _: tools.inspect(row["digest"], "ufr"), show)
 
     def export_manifest(self):
         row = self.selected(self.releases)
@@ -742,19 +799,8 @@ class Window(QMainWindow):
             return
         dest, _ = QFileDialog.getSaveFileName(self, self.t("export_manifest"), row["name"] + ".json", "*.json")
         if dest:
-            service = self.s
-
-            def save(_):
-                from .files import write_atomic
-
-                result = service.inspect(row["digest"], "ufr")
-                output = Path(dest).resolve()
-                if output.is_relative_to(service.ws.root / "artifacts"):
-                    raise Rejected("OUTPUT_OVERLAP")
-                write_atomic(output, json.dumps(result, indent=2).encode("utf-8"))
-                return {"file": str(output), "manifest_digest": result["manifest_digest"]}
-
-            self.launch(save)
+            tools = self.s.tools
+            self.launch_read(lambda _: tools.export_manifest(row["digest"], dest))
 
     def update_fleet_action(self):
         managed = self.deployments_page.context is not None
@@ -792,15 +838,15 @@ class Window(QMainWindow):
                     row.target == self.prechecked["target"] and row.phase != "device_online" for row in samples):
                 self.clear_preflight()
 
-        self.launch(lambda _: scan(station, targets), project)
+        self.launch_read(lambda _: scan(station, targets), project)
 
     def list_ports(self):
-        self.launch(lambda _: serial_ports(),
+        self.launch_read(lambda _: serial_ports(),
                     lambda ports: self.combo(self.port, [(p, p) for p in ports]))
 
     def probe_serial(self):
         port, baud = self.port.currentText().strip(), int(self.baud.currentText())
-        self.launch(lambda _: inspect_serial(port, baud))
+        self.launch_read(lambda _: inspect_serial(port, baud))
 
     def clear_preflight(self):
         self.prechecked = None
@@ -894,7 +940,7 @@ class Window(QMainWindow):
         )
 
     def closeEvent(self, event):
-        if self.worker is not None or self.read_tasks.active is not None:
+        if self.operations.active:
             event.ignore()
             self.statusBar().showMessage(self.t("close_busy"), 10000)
             return

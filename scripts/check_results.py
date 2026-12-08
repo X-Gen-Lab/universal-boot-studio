@@ -20,6 +20,8 @@ required.update({
     "test_deployment_review_requires_final_approval_and_operator",
     "test_candidate_release_binds_offline_assets_to_source_and_sdk_lock",
     "test_application_context_discards_a_to_b_to_a_callback_and_clears_station",
+    "test_independent_queries_and_compute_complete_during_a_deployment_lane",
+    "test_background_failure_does_not_leak_after_project_switch",
 })
 if sys.platform != "win32":
     required.update({"test_native_production_batch_links_labels_to_verified_targets",

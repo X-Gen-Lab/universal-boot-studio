@@ -1,6 +1,8 @@
 """Qt workbench chrome. Views and controllers supply the projected objects."""
 
 from PySide6.QtCore import QSize, Qt
+
+from .runtime.operations import Operation
 from PySide6.QtGui import QIcon, QKeySequence
 from PySide6.QtWidgets import (
     QComboBox, QDockWidget, QFrame, QLabel, QLineEdit, QListWidget,
@@ -72,7 +74,7 @@ def build_shell(self):
     bar.setMinimumHeight(46)
     self.worklabel = QPushButton()
     self.worklabel.clicked.connect(self.select_project)
-    self.actions.append(self.worklabel)
+    self.actions[self.worklabel] = Operation.CHANGE_CONTEXT
     bar.addWidget(self.worklabel)
     self.find_object = QLineEdit()
     self.find_object.setMaximumWidth(330)
@@ -128,11 +130,11 @@ def build_shell(self):
         a = menu.addAction("")
         self.textbind(a.setText, key)
         a.triggered.connect(fn)
-        self.actions.append(a)
+        self.actions[a] = Operation.CHANGE_CONTEXT
     self.refresh_action = menu.addAction("")
     self.textbind(self.refresh_action.setText, "refresh")
     self.refresh_action.setShortcut(QKeySequence.Refresh)
-    self.refresh_action.triggered.connect(self.refresh)
+    self.refresh_action.triggered.connect(self.schedule_refresh)
     view = self.menuBar().addMenu("")
     self.textbind(view.setTitle, "settings")
     view.addAction(self.inspect_dock.toggleViewAction())
