@@ -69,11 +69,13 @@ class EngineeringCatalog:
         self.path = workspace.meta / "engineering.sqlite3"
 
     @contextmanager
-    def connection(self):
+    def connection(self, *, write=False):
         with closing(sqlite3.connect(self.path, timeout=10)) as db, db:
             db.row_factory = sqlite3.Row
-            db.execute("BEGIN IMMEDIATE")
             version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version == 0 or write:
+                db.execute("BEGIN IMMEDIATE")
+                version = db.execute("PRAGMA user_version").fetchone()[0]
             if version == 0:
                 db.execute("""CREATE TABLE profiles(kind TEXT, id TEXT, revision INTEGER, digest TEXT UNIQUE,
                            document TEXT NOT NULL, PRIMARY KEY(kind,id,revision))""")
@@ -86,19 +88,33 @@ class EngineeringCatalog:
             yield db
 
     @staticmethod
-    def _latest(db, kind, key):
-        row = db.execute("SELECT * FROM profiles WHERE kind=? AND id=? ORDER BY revision DESC LIMIT 1",
-                         (kind, key)).fetchone()
+    def _reference(db, kind, key, pinned):
+        identifier(key)
+        row = db.execute("""SELECT * FROM profiles WHERE kind=? AND id=? AND (? IS NULL OR digest=?)
+                            ORDER BY revision DESC LIMIT 1""", (kind, key, pinned, pinned)).fetchone()
         if row is None:
             raise ValueError("PROFILE_REFERENCE")
-        return json.loads(row["document"])
+        return row["digest"], json.loads(row["document"])
 
     def save(self, document):
         if not isinstance(document, dict) or type(document.get("schema")) is not int or document["schema"] != 1:
             raise ValueError("PROFILE_SCHEMA")
-        kind = document["kind"]
+        document = json.loads(canonical(document))
+        if "kind" not in document:
+            if "hardware" in document and "firmware" in document:
+                document["kind"] = "board"
+            elif "components" in document:
+                document["kind"] = "product"
+        kind = document.get("kind")
         key, revision = identifier(document["id"]), uint(document.get("revision", 1), 1)
-        with self.connection() as db:
+        with self.connection(write=True) as db:
+            saved = db.execute("SELECT document FROM profiles WHERE kind=? AND id=? AND revision=?",
+                               (kind, key, revision)).fetchone()
+            old_refs = json.loads(saved[0]).get("references", {}) if saved else {}
+            refs = document.get("references", old_refs)
+            if not isinstance(refs, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in refs.items()):
+                raise ValueError("PROFILE_REFERENCE")
+            resolved = {}
             if kind == "board":
                 board_parameters(document)
             elif kind == "product":
@@ -108,19 +124,27 @@ class EngineeringCatalog:
                     if role in roles or type(member["required"]) is not bool:
                         raise ValueError("PROFILE_TOPOLOGY")
                     roles.add(role)
-                    self._latest(db, "board", member["board"])
+                    resolved[role], _ = self._reference(db, "board", member["board"], refs.get(role))
                 if not roles:
                     raise ValueError("PROFILE_TOPOLOGY")
-                links(document.get("dependencies", []), roles, acyclic=True)
+                dependencies = document.get("dependencies", [])
+                links(dependencies, roles, acyclic=True)
+                for edge in dependencies:
+                    if "minimum_version" in edge:
+                        parse_semver(edge["minimum_version"])
             elif kind == "station":
-                product = self._latest(db, "product", document["product"])
+                resolved["product"], product = self._reference(db, "product", document["product"], refs.get("product"))
                 roles = {m["id"] for m in product["components"]}
                 for graph in ("communication", "power", "safety"):
                     links(document.get(graph, []), roles, acyclic=graph == "power")
             elif kind == "instance":
-                self._latest(db, "product", document["product"])
+                resolved["product"], _ = self._reference(db, "product", document["product"], refs.get("product"))
             else:
                 raise ValueError("PROFILE_KIND")
+            if set(refs) - set(resolved):
+                raise ValueError("PROFILE_REFERENCE")
+            if resolved:
+                document["references"] = resolved
             fingerprint = digest(document)
             same = db.execute("SELECT digest FROM profiles WHERE kind=? AND id=? AND revision=?",
                               (kind, key, revision)).fetchone()
@@ -150,7 +174,7 @@ class EngineeringCatalog:
     def record(self, receipt, board):
         created = datetime.now(timezone.utc).isoformat()
         document = {**receipt, "board_profile_digest": board}
-        with self.connection() as db:
+        with self.connection(write=True) as db:
             if board and not db.execute("SELECT 1 FROM profiles WHERE digest=? AND kind='board'", (board,)).fetchone():
                 raise ValueError("PROFILE_REFERENCE")
             db.execute("INSERT OR IGNORE INTO builds VALUES (?,?,?,?)",

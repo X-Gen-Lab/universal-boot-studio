@@ -30,6 +30,8 @@ def test_project_profiles_are_versioned_isolated_and_trace_exact_build(tmp_path)
     with pytest.raises(ValueError, match="REVISION"):
         catalog.save(dict(board, name="changed"))
     catalog.save(dict(board, revision=2, name="revision two"))
+    product_digest = catalog.save(sample("product"))
+    assert catalog.document(product_digest)["references"]["power"] == version
     assert len(catalog.profiles()) == 5
     assert not Workspace(tmp_path / "other").engineering.profiles()
     source, private = tmp_path / "input.bin", tmp_path / "signer.pem"
@@ -39,6 +41,11 @@ def test_project_profiles_are_versioned_isolated_and_trace_exact_build(tmp_path)
     capacity = parameters.pop("capacity")
     request = ImageRequest(**parameters, version="1.2.3", counter=3)
     services = Services(ws)
+    copied = tmp_path / "copy.bin"
+    copied.write_bytes(private.read_bytes())
+    with pytest.raises(ValueError, match="PRIVATE_INPUT"):
+        services.build(copied, private, request, capacity, board=version)
+    assert not ws.sources()
     with pytest.raises(ValueError, match="PROFILE_PARAMETERS"):
         services.build(source, private, replace(request, component=2), capacity, board=version)
     artifact = services.build(source, private, request, capacity, board=version)

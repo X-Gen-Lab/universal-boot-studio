@@ -12,6 +12,7 @@ from ..files import copy_atomic, write_atomic
 from uff_tools.api import (
     ImageRequest,
     build_traced_image,
+    validate_signing_input,
     build_release,
     inspect_image,
     verify_image,
@@ -31,6 +32,7 @@ class ToolsGateway:
             raise Rejected("PRIVATE_LOCATION")
         if Path(source).resolve() == Path(key).resolve() or Path(source).samefile(key):
             raise Rejected("PRIVATE_LOCATION")
+        validate_signing_input(source, key)
         digest = self.ws.import_source(source)
         descriptor = {"digest": digest, "kind": Path(source).suffix.lower().lstrip(".")}
         return self.build_source(descriptor, key, request, capacity, board=board)

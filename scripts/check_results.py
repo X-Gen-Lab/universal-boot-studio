@@ -19,6 +19,7 @@ required.update({
     "test_production_recipe_checks_fixture_and_unique_scans",
     "test_deployment_review_requires_final_approval_and_operator",
     "test_candidate_release_binds_offline_assets_to_source_and_sdk_lock",
+    "test_project_profiles_are_versioned_isolated_and_trace_exact_build",
     "test_application_context_discards_a_to_b_to_a_callback_and_clears_station",
     "test_independent_queries_and_compute_complete_during_a_deployment_lane",
     "test_background_failure_does_not_leak_after_project_switch",
