@@ -80,7 +80,7 @@ def test_managed_diagnostics_scope_isolated(tmp_path):
                               (), (), (), (Task("hold", "hold"),))
         approval = Approval(plan.digest, 1, "operator", (), store.now() + 60)
         runs.append(store.submit(plan, approval, "test").id)
-    context = SimpleNamespace(database=database, project_id="test-a")
+    context = SimpleNamespace(database=database, project_id="test-a", station_id="test-station")
     events = event_page(None, context, "diagnostic_managed")
     assert [event["subject"] for event in events] == [runs[0]]
     assert event_page(None, context, "diagnostic_managed", runs[1]) == []
@@ -216,3 +216,54 @@ def test_application_context_discards_a_to_b_to_a_callback_and_clears_station(be
     assert controller.current.station is None
     assert original.station is service.station
     assert controller.current.workspace.root == original.workspace.root
+
+
+def test_projection_gap_replays_authoritative_snapshot_without_partial_delta():
+    from types import SimpleNamespace
+    from uff_host.deployment.models import DeploymentEvent, RunState
+    from uff_studio.runtime.projections import RunProjection
+
+    def progress(sequence, value):
+        payload = f'{{"committed":{value},"received":{value},"total":10}}'.encode()
+        return DeploymentEvent("run", sequence, "device_progress", "prepare", "device", None, payload)
+
+    class Journal:
+        requested = []
+
+        def snapshot(self, project_id, run_id, *, after=0):
+            assert (project_id, run_id) == ("project", "run")
+            self.requested.append(after)
+            entries = (progress(3, 7),) if after else (
+                progress(1, 2), progress(2, 5), progress(3, 7),
+            )
+            return SimpleNamespace(cursor=3, events=entries, state=RunState.RUNNING,
+                                   expires_at=1000, release_state=None, task_states={})
+
+    projection = RunProjection(SimpleNamespace(project_id="project"), "run")
+    projection.apply((progress(1, 2), progress(1, 2)))
+    journal = Journal()
+    frame = projection.frame(journal)
+    assert journal.requested == [1, 0]
+    assert frame.cursor == 3 and frame.progress == {"device": (7, 10)}
+    assert not frame.confirmed
+
+
+def test_task_table_keeps_persistent_selection_during_updates_and_reordering():
+    from PySide6.QtCore import QPersistentModelIndex
+    from PySide6.QtWidgets import QApplication
+    from uff_studio.widgets import Table
+
+    app = QApplication.instance() or QApplication([])
+    view = Table(["id", "state"], str)
+    resets, changes = [], []
+    view.records.modelReset.connect(lambda: resets.append(True))
+    view.records.dataChanged.connect(lambda *_: changes.append(True))
+    view.sync([{"id": "a", "state": "pending"}, {"id": "b", "state": "pending"}], lambda row: row["id"])
+    view.selectRow(1)
+    tracked = QPersistentModelIndex(view.currentIndex())
+    view.sync([{"id": "b", "state": "running"}, {"id": "c", "state": "pending"}], lambda row: row["id"])
+    app.processEvents()
+    assert tracked.isValid() and tracked.row() == 0
+    assert view.chosen()["id"] == "b" and view.chosen()["state"] == "running"
+    assert not resets and changes
+    view.close()

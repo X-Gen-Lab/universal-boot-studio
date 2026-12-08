@@ -74,18 +74,16 @@ class Batch:
 def trace_rows(context):
     if context is None or not context.database.exists():
         return []
-    store = context.store()
+    store = context.monitor()
     runs = {run.id: run for run in store.runs(context.project_id)}
-    with store._connection() as db:
-        created_runs = {row["request_key"]: row["id"] for row in db.execute(
-            "SELECT id, request_key FROM runs WHERE project=? AND state='created'", (context.project_id,)
-        )}
     rows = []
     for batch in context.workspace.rows("select * from production_batches order by rowid desc limit 100"):
         data = json.loads(batch["data"])
         if (data["station"], data["project_id"]) != (context.station_id, context.project_id):
             continue
-        run = runs.get(batch["run"] or created_runs.get(batch["id"]))
+        run = runs.get(batch["run"]) if batch["run"] else store.run_for_request(context.project_id, batch["id"])
+        if run is not None and run.plan_digest != data["plan_digest"]:
+            raise Rejected("PRODUCTION_BINDING")
         tasks = store.task_states(run.id) if run else {}
         for target, label in data["labels"].items():
             result = tasks.get(f"{target}/confirm", "created")
@@ -97,18 +95,14 @@ def trace_rows(context):
 
 def recover_batch_link(workspace, store, plan, run_id):
     """Fix a crash between Host submission and recording the Studio run pointer."""
-    with store._connection() as db:
-        run = db.execute("SELECT request_key FROM runs WHERE id=? AND project=?",
-                         (run_id, plan.project_id)).fetchone()
-    if run is None:
-        raise Rejected("PRODUCTION_BINDING")
+    request = store.request_key(plan.project_id, run_id)
     with workspace.connection() as conn:
         batch = conn.execute("select run, data from production_batches where id=?",
-                             (run["request_key"],)).fetchone()
+                             (request,)).fetchone()
         if batch is None:
             return  # Host CLI runs have no Studio intake.
         data = json.loads(batch["data"])
         if (batch["run"] not in {None, run_id}
                 or (data["project_id"], data["plan_digest"]) != (plan.project_id, plan.digest)):
             raise Rejected("PRODUCTION_BINDING")
-        conn.execute("update production_batches set run=? where id=?", (run_id, run["request_key"]))
+        conn.execute("update production_batches set run=? where id=?", (run_id, request))

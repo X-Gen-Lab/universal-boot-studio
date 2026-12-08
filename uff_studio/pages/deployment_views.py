@@ -14,10 +14,12 @@ class PlanGraph(QWidget):
         self.tasks, self.points, self.states = (), {}, {}
 
     def show_plan(self, plan, states):
-        self.states = states
         if self.tasks == plan.tasks:
-            self.update()
+            if states != self.states:
+                self.states = states
+                self.update()
             return
+        self.states = states
         self.tasks = plan.tasks
         self.points = {}
         graph = {task.id: [dep.task_id for dep in task.dependencies] for task in self.tasks}
@@ -73,7 +75,10 @@ class AttemptTimeline(QWidget):
         self.setMinimumHeight(100)
 
     def show_intervals(self, intervals, visible):
-        self.rows = tuple((task, start, end) for task, start, end in intervals if task in visible and start)
+        rows = tuple((task, start, end) for task, start, end in intervals if task in visible and start)
+        if rows == self.rows:
+            return
+        self.rows = rows
         self.setMinimumHeight(max(100, len(self.rows) * 29 + 28))
         self.update()
 

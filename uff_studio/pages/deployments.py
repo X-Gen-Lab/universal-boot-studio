@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from operator import itemgetter
 import sys
 from time import time
 
@@ -151,6 +152,14 @@ class DeploymentsPage(QWidget):
                    [(job.id, job.id) for job in (plan.jobs if plan else ())])
         self.combo(self.timeline_resource, [(self.text("all_resources"), None)] +
                    [(entry.id, entry.id) for entry in (plan.resources if plan else ())])
+        self.render_summary()
+        self.render_tables()
+        for table in (self.table, self.devices, self.resources):
+            table.records.headerDataChanged.emit(Qt.Horizontal, 0, len(table.records.columns) - 1)
+            if table.records.rows:
+                table.records.changed_rows(0, len(table.records.rows) - 1)
+
+    def render_summary(self):
         if self.frame is not None:
             self.summary.setText(self.text("run_summary").format(
                 run=self.frame.run_id[:12], state=self.text(self.frame.state),
@@ -161,7 +170,6 @@ class DeploymentsPage(QWidget):
             ))
         else:
             self.summary.setText(self.text("deployment_hint"))
-        self.render_tables()
 
     @property
     def plan(self):
@@ -219,12 +227,18 @@ class DeploymentsPage(QWidget):
         self.update_controls()
 
     def accept_frame(self, frame):
-        if self.context is None or frame.plan.project_id != self.context.project_id:
+        if (self.context is None or frame.plan.project_id != self.context.project_id
+                or frame.plan.station_id != self.context.station_id):
             return
         if self.frame and self.frame.run_id == frame.run_id and frame.cursor < self.frame.cursor:
             return
+        changed_plan = self.frame is None or self.frame.run_id != frame.run_id
         self.preview, self.frame = None, frame
-        self.translate()
+        if changed_plan:
+            self.translate()
+        else:
+            self.render_summary()
+            self.render_tables()
 
     def reload_history(self):
         context = self.context
@@ -253,7 +267,7 @@ class DeploymentsPage(QWidget):
                                               "*.json")
         if path:
             def report(_):
-                store = context.store()
+                store = context.monitor()
                 current = RunProjection(store.plan(frame.run_id), frame.run_id).frame(store)
                 data = {"run_id": current.run_id, "state": current.state, "hold": current.fleet,
                         "plan_digest": current.plan.digest, "plan": json.loads(current.plan.canonical_bytes()),
@@ -295,7 +309,6 @@ class DeploymentsPage(QWidget):
         plan, frame = self.plan, self.frame
         states = frame.states if frame else {}
         target_filter = self.filter.currentData()
-        selection = self.table.chosen()
         rows, waits = [], []
         for task in plan.tasks if plan else ():
             if target_filter and target_filter != task.job_id:
@@ -306,17 +319,13 @@ class DeploymentsPage(QWidget):
             rows.append(dict(id=task.id, task_label=self.text(operation), target=task.job_id or "—",
                              state=state, transfer=f"{progress[0] * 100 // progress[1]}%" if progress else "—",
                              task_dependencies=", ".join(dep.task_id for dep in task.dependencies) or "—",
-                             task_condition=self.condition(task.id, state)))
+                             task_condition=self.condition(task.id, state),
+                             attempt_id=frame.last_attempt.get(task.id) if frame else None))
             if frame:
                 for blocker in frame.waits.get(task.id, ()):
                     waits.append(dict(task_label=task.id, resource_id=blocker["resource_id"],
                                       owner=blocker["owner"], wait_reason=self.text("wait_" + blocker["reason"])))
-        self.table.replace(rows)
-        if selection:
-            for row_index, row in enumerate(rows):
-                if row["id"] == selection["id"]:
-                    self.table.selectRow(row_index)
-                    break
+        self.table.sync(rows, itemgetter("id"))
         devices = []
         if plan:
             for job in plan.jobs:
@@ -332,8 +341,8 @@ class DeploymentsPage(QWidget):
                                     device_phase=self.text(phase) if phase else "—",
                                     app_confirmation=self.text("verified_readback")
                                     if frame and job.id in frame.confirmed else "—"))
-        self.devices.replace(devices)
-        self.resources.replace(waits)
+        self.devices.sync(devices, itemgetter("target"))
+        self.resources.sync(waits, itemgetter("task_label", "resource_id", "owner", "wait_reason"))
         if plan:
             self.graph.show_plan(plan, states)
         else:

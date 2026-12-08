@@ -1,6 +1,6 @@
 """Route operator commands and Host events without making Qt a scheduler."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 import sys
@@ -15,6 +15,7 @@ from uff_host.deployment.models import Approval, RunState, TaskState
 from uff_host.persistence.station import StationStore
 
 from ..application.production import recover_batch_link
+from .projections import RunFrame, RunProjection
 
 RUNNING = {RunState.RUNNING, RunState.PAUSING}
 RESUMABLE = {TaskState.PAUSED, TaskState.RECOVERING, TaskState.BLOCKED}
@@ -57,10 +58,13 @@ class DispatchContext:
     def store(self):
         return StationStore(self.database, self.station_id)
 
+    def monitor(self):
+        return StationStore.open_readonly(self.database, self.station_id)
+
     def history(self):
         if not self.database.exists():
             return ()
-        return self.store().runs(self.project_id)
+        return self.monitor().runs(self.project_id)
 
 
 @dataclass(frozen=True)
@@ -68,87 +72,6 @@ class Command:
     name: str
     task_id: str | None = None
     note: str = ""
-
-
-@dataclass
-class RunProjection:
-    """One full snapshot plus an incremental event cursor for one run."""
-    plan: object
-    run_id: str
-    cursor: int = 0
-    progress: dict = field(default_factory=dict)
-    waits: dict = field(default_factory=dict)
-    notes: dict = field(default_factory=dict)
-    attempts: set = field(default_factory=set)
-    intervals: dict = field(default_factory=dict)
-    received: dict = field(default_factory=dict)
-    observations: dict = field(default_factory=dict)
-    confirmed: set = field(default_factory=set)
-
-    def apply(self, events):
-        for event in events:
-            if event.run_id != self.run_id or event.sequence <= self.cursor:
-                continue
-            if event.sequence != self.cursor + 1:
-                raise ValueError("deployment event sequence has a gap")
-            self.cursor = event.sequence
-            self._event(event)
-
-    def _event(self, event):
-        data = event.payload
-        if event.kind == "device_progress" and event.job_id and data["total"]:
-            self.progress[event.job_id] = (data["committed"], data["total"])
-            self.received[event.job_id] = data["received"]
-        elif event.kind == "device_observation" and event.job_id:
-            self.observations[event.job_id] = data
-            if data.get("phase") == "READY" and data.get("total") and any(
-                    spec.id == event.job_id and spec.manifest_digest == data.get("manifest_digest")
-                    for spec in self.plan.jobs):
-                self.progress[event.job_id] = (data["committed"], data["total"])
-                self.received[event.job_id] = data["received"]
-        elif event.kind == "device_verified" and event.job_id:
-            self.confirmed.add(event.job_id)
-        elif event.kind == "resource_wait":
-            self.waits[event.task_id] = data["blockers"]
-        elif event.kind == "task_state":
-            self.notes[event.task_id] = data["reason"]
-            if data["to"] != TaskState.WAITING_RESOURCE:
-                self.waits.pop(event.task_id, None)
-            if event.attempt_id:
-                self.attempts.add(event.task_id)
-                _, begin, _ = self.intervals.get(event.attempt_id, (event.task_id, event.recorded_ms, None))
-                self.intervals[event.attempt_id] = (
-                    event.task_id, begin, None if data["to"] == TaskState.RUNNING else event.recorded_ms
-                )
-
-    def frame(self, store):
-        self.apply(store.events(self.run_id, after=self.cursor))
-        run = store.run(self.run_id)
-        return RunFrame(
-            self.plan, self.run_id, run.state, NativeFleetExecutor.release_state(store, self.run_id),
-            store.approval(self.run_id).expires_at, store.task_states(self.run_id), self.cursor,
-            dict(self.progress), dict(self.waits), dict(self.notes), frozenset(self.attempts),
-            tuple(self.intervals.values()), dict(self.received), dict(self.observations), frozenset(self.confirmed),
-        )
-
-
-@dataclass(frozen=True)
-class RunFrame:
-    plan: object
-    run_id: str
-    state: RunState
-    fleet: str | None
-    expires_at: int
-    states: dict
-    cursor: int
-    progress: dict
-    waits: dict
-    notes: dict
-    attempts: frozenset
-    intervals: tuple
-    received: dict = field(default_factory=dict)
-    observations: dict = field(default_factory=dict)
-    confirmed: frozenset = frozenset()
 
 
 class DispatchSession:
@@ -249,7 +172,7 @@ class DispatchSession:
 
     @staticmethod
     def frame(context, run_id):
-        store = context.store()
+        store = context.monitor()
         plan = store.plan(run_id)
         if plan.project_id != context.project_id:
             raise ValueError("DEPLOYMENT_PROJECT")

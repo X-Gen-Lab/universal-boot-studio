@@ -54,9 +54,51 @@ class Records(QAbstractTableModel):
             return value
 
     def replace(self, rows):
-        self.beginResetModel()
-        self.rows = rows
-        self.endResetModel()
+        if self.rows != rows:
+            self.beginResetModel()
+            self.rows = list(rows)
+            self.endResetModel()
+
+    def sync(self, rows, key):
+        """Reconcile stable row identities without invalidating persistent model indexes."""
+        wanted = {key(row) for row in rows}
+        if len(wanted) != len(rows):
+            raise ValueError("duplicate table row identity")
+        for index in range(len(self.rows) - 1, -1, -1):
+            if key(self.rows[index]) not in wanted:
+                self.beginRemoveRows(QModelIndex(), index, index)
+                self.rows.pop(index)
+                self.endRemoveRows()
+        identities = [key(row) for row in self.rows]
+        for index, row in enumerate(rows):
+            identity = key(row)
+            if index < len(identities) and identities[index] == identity:
+                continue
+            if identity in identities:
+                old = identities.index(identity)
+                self.beginMoveRows(QModelIndex(), old, old, QModelIndex(), index)
+                self.rows.insert(index, self.rows.pop(old))
+                identities.insert(index, identities.pop(old))
+                self.endMoveRows()
+            else:
+                self.beginInsertRows(QModelIndex(), index, index)
+                self.rows.insert(index, row)
+                identities.insert(index, identity)
+                self.endInsertRows()
+        previous = None
+        for index, row in enumerate(rows):
+            if self.rows[index] != row:
+                self.rows[index] = row
+                if previous is None:
+                    previous = index
+            elif previous is not None:
+                self.changed_rows(previous, index - 1)
+                previous = None
+        if previous is not None:
+            self.changed_rows(previous, len(rows) - 1)
+
+    def changed_rows(self, first, last):
+        self.dataChanged.emit(self.index(first, 0), self.index(last, len(self.columns) - 1))
 
 
 class Table(QTableView):
@@ -77,7 +119,14 @@ class Table(QTableView):
         i = self.currentIndex()
         return self.records.rows[i.row()] if i.isValid() else None
 
+    def sync(self, rows, key):
+        self.records.sync(rows, key)
+        if rows and not self.currentIndex().isValid():
+            self.selectRow(0)
+
     def replace(self, rows):
+        if self.records.rows == rows:
+            return
         old = self.chosen()
         self.records.replace(rows)
         if old in rows:
