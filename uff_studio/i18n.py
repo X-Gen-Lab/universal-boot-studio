@@ -1,6 +1,34 @@
 """Stable machine codes stay in reports. Human-facing strings switch live."""
 
 ROWS = """
+revision|修订|Revision
+id|标识|Identifier
+profile_id|配置模板|Profile
+profile_import|导入模板|Import profile
+profile_export|导出模板|Export profile
+profile_copy|复制模板|Copy profile
+profile_diff|比较上一修订|Compare previous revision
+board_profile|板卡模板|Board profile
+profile_release_minimum|请为每个软件依赖指定最低版本，再创建签名发布。|Set a minimum version for every software dependency before composing a signed release.
+product_profile|产品模板|Product profile
+manual_parameters|手动参数|Manual parameters
+expected_topology|工程预期拓扑|Expected topology
+communication_graph|通信依赖|Communication dependency
+power_graph|供电依赖|Power dependency
+safety_graph|安全依赖|Safety dependency
+dependencies_graph|软件依赖|Software dependency
+relation|关系|Relation
+release_matrix|发布版本矩阵|Release matrix
+image_matches|镜像与计数器匹配|Image and counter match
+image_differs|镜像有差异|Image differs
+previous_revision|上一修订|Previous revision
+build_records|构建记录|Build records
+board_profile_digest|板卡模板摘要|Board profile digest
+source_digest|输入摘要|Source digest
+PROFILE_REFERENCE|缺少引用的模板或工位目标|A referenced profile or station target is missing
+PROFILE_SCHEMA|不支持的模板结构|Unsupported profile schema
+PROFILE_REVISION|模板修订冲突|Conflicting profile revision
+PROFILE_PARAMETERS|构建参数与选定模板不符|Build settings differ from the selected profile
 run_committed|已持久化|Committed
 confirmed_short|已确认|Confirmed
 station_revision|工位修订|Station revision

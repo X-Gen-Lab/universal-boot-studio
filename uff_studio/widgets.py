@@ -5,6 +5,7 @@ from pathlib import Path
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QComboBox,
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
@@ -154,7 +155,7 @@ def picker(text, key, pattern):
 
 
 class Builder(QWizard):
-    def __init__(self, text, parent=None, source_name=None):
+    def __init__(self, text, parent=None, source_name=None, *, profiles=()):
         super().__init__(parent)
         self.t = text
         self.setWindowTitle(text("build").rstrip("…"))
@@ -190,6 +191,14 @@ class Builder(QWizard):
                     page.registerField(key + "*", field)
                     form.addRow(text(key), control)
             elif step == "image_params":
+                self.board = QComboBox()
+                self.board.addItem(text("manual_parameters"), None)
+                from .application.profiles import board_parameters
+                parameters = {}
+                for row, document in profiles:
+                    parameters[row["digest"]] = board_parameters(document)
+                    self.board.addItem(f"{row['id']} · r{row['revision']}", row["digest"])
+                form.addRow(text("board_profile"), self.board)
                 defaults = {
                     "vendor": "1",
                     "product": "1",
@@ -207,6 +216,18 @@ class Builder(QWizard):
                 for key, default in defaults.items():
                     self.fields[key] = QLineEdit(default)
                     form.addRow(text(key), self.fields[key])
+                def select_board():
+                    pinned = parameters.get(self.board.currentData(), {})
+                    values = dict(pinned)
+                    if pinned:
+                        values["link"] = "relocatable" if pinned["link_address"] == RELOCATABLE else hex(pinned["link_address"])
+                        values["envelope"] = pinned["envelope_size"]
+                    for name in defaults:
+                        field = self.fields[name]
+                        field.setReadOnly(name in values)
+                        if name in values:
+                            field.setText(str(values[name]))
+                self.board.currentIndexChanged.connect(select_board)
             else:
                 self.summary = QLabel()
                 self.summary.setTextFormat(Qt.PlainText)

@@ -42,6 +42,7 @@ from .pages.artifact_details import ArtifactDetails
 from .runtime.operations import Operation, OperationManager
 from .i18n import CAT, tr
 from .projects import Projects
+from .pages.project_center import ProjectCenter
 from .release_editor import ReleaseEditor
 from .pages.deployments import DeploymentsPage
 from .pages.upgrade import UpgradePage
@@ -176,6 +177,9 @@ class Window(QMainWindow):
             self.metrics.append(value)
             cards.addWidget(card)
         l.addLayout(cards)
+        self.project_center = ProjectCenter(self.t, self.button, lambda: self.ws, self.launch,
+                                            self.launch_read, self.details, self.schedule_refresh)
+        l.addWidget(self.project_center, 2)
         l.addWidget(self.label("recent", "section"))
         self.recent = Table(["target", "state", "updated"], self.t)
         l.addWidget(self.recent)
@@ -221,6 +225,7 @@ class Window(QMainWindow):
         self.add_tab(self.device_tabs, self.device_center, "devices")
         freshness = QTimer(self.device_center)
         freshness.timeout.connect(self.device_center.refresh)
+        freshness.timeout.connect(lambda: self.release_evidence.refresh_matrix(self.device_center.observed))
         freshness.start(1000)
         board = QWidget()
         self.make_boards(QVBoxLayout(board))
@@ -584,6 +589,7 @@ class Window(QMainWindow):
         )
         for widget, value in zip(self.metrics, (len(arts), len(endpoints), len(pending))):
             widget.setText(str(value))
+        self.project_center.table.records.sync(inventory.profiles, lambda row: row["digest"])
         self.recent.replace(jobs[:8])
         self.library.replace(arts[:8])
         self.firmware_page.set_images(arts)
@@ -599,6 +605,7 @@ class Window(QMainWindow):
         self.production_page.configure(context, station, arts)
         self.update_fleet_action()
         self.device_center.configure(station)
+        self.device_center.set_topology(inventory.profiles, self.ws.engineering)
         self.upgrade_page.configure(endpoints, arts, pending)
         self.show_activity()
 
@@ -710,12 +717,15 @@ class Window(QMainWindow):
         self.build_dialog(source)
 
     def build_dialog(self, source=None):
-        dlg = Builder(self.t, self, source_name=source["name"] if source else None)
+        catalog = self.ws.engineering
+        profiles = [(row, catalog.document(row["digest"])) for row in self.inventory.profiles if row["kind"] == "board"]
+        dlg = Builder(self.t, self, source_name=source["name"] if source else None, profiles=profiles)
         if dlg.exec() == QDialog.Accepted:
             try:
                 args = dlg.values()
-                build = ((lambda: self.s.build_source(source, *args[1:])) if source
-                         else (lambda: self.s.build(*args)))
+                service, board = self.s, dlg.board.currentData()
+                build = ((lambda: service.build_source(source, *args[1:], board=board)) if source
+                         else (lambda: service.build(*args, board=board)))
                 self.launch(lambda _: {"digest": build()})
             except ValueError as exc:
                 self.error(exc)
@@ -748,7 +758,8 @@ class Window(QMainWindow):
             self.error(Rejected("STATION"))
             return
         images = [a for a in self.inventory.artifacts if a["kind"] == "ufi"]
-        dialog = ReleaseEditor(self.t, images, list(self.s.station.endpoints), self)
+        products = [self.ws.engineering.document(r["digest"]) for r in self.inventory.profiles if r["kind"] == "product"]
+        dialog = ReleaseEditor(self.t, images, list(self.s.station.endpoints), self, products=products)
         if dialog.exec() == QDialog.Accepted:
             try:
                 params = dialog.values()
@@ -771,7 +782,7 @@ class Window(QMainWindow):
         if row:
             def show(data):
                 if self.releases.chosen() == row:
-                    self.release_evidence.show_data(row, data)
+                    self.release_evidence.show_data(row, data, observations=self.device_center.observed)
                 self.details(data, EvidenceKind.RELEASE)
             tools = self.s.tools
             self.launch_read(lambda _: tools.inspect(row["digest"], "ufr"), show)

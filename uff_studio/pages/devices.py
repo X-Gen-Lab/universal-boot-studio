@@ -1,7 +1,7 @@
 """Registered targets, current observations, and last-known device evidence."""
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QTabWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QTabWidget, QPushButton, QVBoxLayout, QWidget
 
 from ..application.devices import conflicting_targets
 from ..widgets import Table
@@ -30,11 +30,19 @@ class DeviceCenter(QWidget):
             "device_security": ("field", "value"),
         }
         self.tables = {}
+        self.profile_key = None
         for key, fields in columns.items():
             table = Table(fields, text)
             self.tables[key] = table
             index = self.pages.addTab(table, "")
             bind(lambda title, index=index: self.pages.setTabText(index, title), key)
+        self.topology = Table(["profile_id", "relation", "target", "requires"], text)
+        index = self.pages.addTab(self.topology, "")
+        bind(lambda title, i=index: self.pages.setTabText(i, title), "expected_topology")
+        self.topology.activated.connect(lambda _: self.target((self.topology.chosen() or {}).get("target")))
+        self.flash = QHBoxLayout()
+        self.layout.addLayout(self.flash)
+        self.slot_values = None
         self.note = QLabel()
         self.note.setWordWrap(True)
         self.note.setTextFormat(Qt.PlainText)
@@ -42,6 +50,41 @@ class DeviceCenter(QWidget):
         self.layout.addWidget(self.note)
         self.endpoints.selectionModel().currentChanged.connect(self.render_detail)
         self.endpoints.activated.connect(lambda _: self.inspect_selected())
+
+    def set_topology(self, profiles, catalog):
+        key = (catalog.path, tuple(row["digest"] for row in profiles), self.text("power_graph"))
+        if key == self.profile_key:
+            return
+        self.profile_key = key
+        rows = []
+        for row in profiles:
+            if row["kind"] not in {"station", "product"}:
+                continue
+            document = catalog.document(row["digest"])
+            profile = f"{row['id']} · r{row['revision']}"
+            for member in document.get("components", []):
+                rows.append(dict(profile_id=profile, relation=self.text("board_profile"),
+                                 target=member["id"], requires=member["board"]))
+            for edge_type in ("communication", "power", "safety", "dependencies"):
+                for edge in document.get(edge_type, []):
+                    rows.append(dict(profile_id=profile, relation=self.text(edge_type + "_graph"),
+                                     target=edge["from"], requires=edge["requires"]))
+        self.topology.replace(rows)
+
+    def render_slots(self, slots):
+        if slots == self.slot_values:
+            return
+        self.slot_values = slots
+        while self.flash.count():
+            self.flash.takeAt(0).widget().deleteLater()
+        for i, slot in enumerate(slots):
+            part = QPushButton(f"{slot['role']} · {slot['size']:,} B")
+            part.setToolTip(self.text("live_slots"))
+            def select(_checked, index=i):
+                self.pages.setCurrentWidget(self.tables["live_slots"])
+                self.tables["live_slots"].selectRow(index)
+            part.clicked.connect(select)
+            self.flash.addWidget(part, max(1, int(1000 * slot["size"] / max(1, sum(s["size"] for s in slots)))))
 
     def configure(self, station):
         native = station.native if station else None
@@ -102,6 +145,7 @@ class DeviceCenter(QWidget):
     def render_detail(self, *_):
         row, sample, data = self._record()
         view = self.tables
+        self.render_slots(data.get("slots", []))
         if row is None:
             self.note.setText(self.text("device_choose"))
             for table in view.values():
@@ -115,7 +159,7 @@ class DeviceCenter(QWidget):
         caps = data.get("capabilities") or {}
         tx = data.get("status") or {}
         overview = dict(target=row["target"], kind=row["kind"], address=row["address"],
-                        uid=self.text("uid_unavailable"), **identity, **caps)
+                        uid=data.get("device_uid") or self.text("uid_unavailable"), **identity, **caps)
         if image:
             overview["running_version"] = image["version"]
         security = {key: tx[key] for key in ("security_floor", "confirmed_manifest_digest") if key in tx}
