@@ -1,0 +1,59 @@
+from dataclasses import replace
+import json
+from pathlib import Path
+import sqlite3
+
+import pytest
+from uff_tools.api import ImageRequest, generate_development_key
+from uff_studio.application.profiles import board_parameters
+from uff_studio.service import Services
+from uff_studio.workspace import Workspace
+
+
+EXAMPLES = Path(__file__).resolve().parents[1] / "examples" / "engineering"
+
+
+def sample(kind):
+    return json.loads((EXAMPLES / f"{kind}.json").read_text())
+
+
+def test_project_profiles_are_versioned_isolated_and_trace_exact_build(tmp_path):
+    ws = Workspace(tmp_path / "project")
+    catalog = ws.engineering
+    with pytest.raises(ValueError, match="REFERENCE"):
+        catalog.save(sample("product"))
+    board = sample("board")
+    version = catalog.save(board)
+    assert version == catalog.save(board)
+    for kind in ("product", "station", "instance"):
+        catalog.save(sample(kind))
+    with pytest.raises(ValueError, match="REVISION"):
+        catalog.save(dict(board, name="changed"))
+    catalog.save(dict(board, revision=2, name="revision two"))
+    product_digest = catalog.save(sample("product"))
+    assert catalog.document(product_digest)["references"]["power"] == version
+    assert len(catalog.profiles()) == 5
+    assert not Workspace(tmp_path / "other").engineering.profiles()
+    source, private = tmp_path / "input.bin", tmp_path / "signer.pem"
+    generate_development_key(private, tmp_path / "public.sec1")
+    source.write_bytes(b"sample-app")
+    parameters = board_parameters(board)
+    capacity = parameters.pop("capacity")
+    request = ImageRequest(**parameters, version="1.2.3", counter=3)
+    services = Services(ws)
+    copied = tmp_path / "copy.bin"
+    copied.write_bytes(private.read_bytes())
+    with pytest.raises(ValueError, match="PRIVATE_INPUT"):
+        services.build(copied, private, request, capacity, board=version)
+    assert not ws.sources()
+    with pytest.raises(ValueError, match="PROFILE_PARAMETERS"):
+        services.build(source, private, replace(request, component=2), capacity, board=version)
+    artifact = services.build(source, private, request, capacity, board=version)
+    receipt, = services.firmware_details(artifact)["build_records"]
+    assert (receipt["artifact_digest"], receipt["source_digest"], receipt["board_profile_digest"]) == (
+        artifact, ws.sources()[0]["digest"], version)
+    assert "signer.pem" not in str(receipt)
+    with sqlite3.connect(catalog.path) as db:
+        db.execute("PRAGMA user_version=9")
+    with pytest.raises(ValueError, match="PROFILE_SCHEMA"):
+        catalog.save(board)

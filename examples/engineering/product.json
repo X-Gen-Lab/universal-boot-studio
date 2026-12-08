@@ -1,0 +1,2 @@
+{"schema":1,"kind":"product","id":"development-unit","revision":1,
+ "components":[{"id":"power","board":"native-power","required":true}],"dependencies":[]}

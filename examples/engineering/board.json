@@ -1,0 +1,7 @@
+{
+  "schema": 1, "kind": "board", "id": "native-power", "revision": 1,
+  "hardware": {"mcu": "native", "architecture": "native", "revision": 1},
+  "identity": {"vendor_id": 1, "product_id": 1, "component_id": 1},
+  "firmware": {"strategy": "staging_copy", "capacity": 65536, "link_mode": "relocatable", "minimum_boot": "0.0.0"},
+  "security": {"key_id": 1, "counter_policy": "monotonic"}
+}

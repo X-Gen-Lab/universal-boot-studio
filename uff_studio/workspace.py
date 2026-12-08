@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import tempfile
 
+from .application.profiles import EngineeringCatalog
 from uff_host.api import Rejected
 from uff_host.runtime import RuntimeStore, stamp
 
@@ -21,6 +22,7 @@ class Workspace:
         self.path, self.snapshot, self.import_file = self.runtime.path, self.runtime.snapshot, self.runtime.import_file
         self.create_job, self.events, self.record = self.runtime.create_job, self.runtime.events, self.runtime.record
         self.read_events = self.runtime.read_events
+        self.engineering = EngineeringCatalog(self)
         self.catalog_root = catalog_root or self.root
         self.raw = self.root / "artifacts" / "sources"
         self.raw.mkdir(exist_ok=True)
