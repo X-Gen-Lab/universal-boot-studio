@@ -15,3 +15,12 @@ The installer verifies the listed wheel digests, creates a new isolated environm
 通过可信的 CI 或发布渠道获取 ZIP，并核对配套 `.sha256`。独立签名的 OS 安装器尚未发布。
 
 Obtain the ZIP and checksum from the trusted CI or release channel. Signed OS-native installers are pending.
+
+
+macOS 需将 OpenSSL 3 的 bin 目录置于 PATH 首位。使用 Homebrew 的工位可运行以下命令，再从同一终端启动 Studio。On macOS, select OpenSSL 3 before launching Studio from the same terminal.
+
+```sh
+brew install openssl@3
+export PATH="$(brew --prefix openssl@3)/bin:$PATH"
+openssl version
+```

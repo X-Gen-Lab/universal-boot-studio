@@ -598,11 +598,12 @@ class Window(QMainWindow):
         if release_artifacts != self.releases.records.rows:
             self.releases.replace(release_artifacts)
         context = self.application.dispatch()
+        self.deployments_page.set_inputs(arts, endpoints)
         self.deployments_page.configure(context, release_artifacts)
         self.history_page.configure(self.ws, context, jobs)
         self.link_history_runs(self.history_page.runs)
         self.diagnostics_page.configure(self.ws, context)
-        self.production_page.configure(context, station, arts)
+        self.production_page.configure(context if context and context.transport == "native" else None, station, arts)
         self.update_fleet_action()
         self.device_center.configure(station)
         self.device_center.set_topology(inventory.profiles, self.ws.engineering)

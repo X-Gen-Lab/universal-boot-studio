@@ -188,7 +188,7 @@ def test_deployment_center_filters_projects_and_localizes_resource_wait(bench, m
     # Exercise routing on Windows without provisioning any Native device.
     from types import SimpleNamespace
     from uff_studio.runtime.dispatch import DispatchContext
-    fake = SimpleNamespace(project_id="test", station_id="station")
+    fake = SimpleNamespace(project_id="test", station_id="station", transport="native")
     monkeypatch.setattr(DispatchContext, "from_station", lambda *args: fake)
     window.refresh()
     plan = DeploymentPlan("test", "station", 1, "1" * 64, "2" * 64, "v1", "independent",
@@ -225,6 +225,16 @@ def test_deployment_center_native_runs_reopens_and_exports(native, monkeypatch):
     page = window.deployments_page
     assert window.nav.currentRow() == window.pages.index("deployments")
     assert page.inspect.isEnabled()
+    # A late result from before a supersession permission change cannot be approved.
+    with monkeypatch.context() as edits:
+        pending = []
+        edits.setattr(page, "launch", lambda work, callback: pending.append((work, callback)))
+        page.preview_selected()
+        page.supersede.toggle()
+        work, callback = pending.pop()
+        callback(work(None))
+        assert page.preview is None and not page.start.isEnabled()
+        page.supersede.toggle()
     page.inspect.click()
     wait(app, window)
     plan = page.preview
@@ -395,3 +405,26 @@ def test_background_failure_does_not_leak_after_project_switch(bench):
         wait(app, window)
         window.close()
         window.deleteLater()
+
+
+def test_deployment_center_native_unified_single_creates_one_managed_run(native, monkeypatch):
+    from uff_host.deployment.models import RunState
+    from uff_studio.pages.create_deployment import CreateDeployment
+
+    _, service = native
+    app = QApplication.instance() or QApplication([])
+    window = Window(service.ws, service.station, "en")
+    page = window.deployments_page
+    image = next(a["digest"] for a in service.ws.artifacts() if a["name"] == "power.ufi")
+    monkeypatch.setattr(CreateDeployment, "exec", lambda dialog: 1)
+    monkeypatch.setattr(CreateDeployment, "values", lambda dialog: ("single_device", {"power": image}, False))
+    page.new_plan.click()
+    wait(app, window)
+    assert page.preview.policy == "independent" and len(page.preview.jobs) == 1
+    assert not page.context.history()
+    monkeypatch.setattr(page, "review", lambda plan: "engineer")
+    page.start.click()
+    wait(app, window)
+    assert page.frame.state == RunState.COMPLETED and page.frame.confirmed == {"power"}
+    assert len(page.context.history()) == 1
+    window.close()

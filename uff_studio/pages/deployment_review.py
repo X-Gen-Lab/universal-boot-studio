@@ -54,7 +54,7 @@ def plan_review(plan):
     data = json.loads(plan.canonical_bytes())
     return (
         {"station": plan.station_id, "station_revision": plan.station_revision,
-         "uid": "uid_unavailable", "devices": data["devices"]},
+         "uid": {d.role: d.device_id[4:] for d in plan.devices if d.device_id.startswith("uid/")} or "uid_unavailable", "devices": data["devices"]},
         {"release_digest": plan.release_digest, "release_sequence": plan.release_sequence,
          "signed_order": plan.release_order, "members": data["jobs"]},
         {"verified_devices": len(plan.devices), "preflight": "passed", "admission": "repeat_before_write"},
