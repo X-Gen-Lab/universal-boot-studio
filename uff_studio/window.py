@@ -225,6 +225,7 @@ class Window(QMainWindow):
         self.add_tab(self.device_tabs, self.device_center, "devices")
         freshness = QTimer(self.device_center)
         freshness.timeout.connect(self.device_center.refresh)
+        freshness.timeout.connect(lambda: self.release_evidence.refresh_matrix(self.device_center.observed))
         freshness.start(1000)
         board = QWidget()
         self.make_boards(QVBoxLayout(board))

@@ -2,6 +2,7 @@
 
 import json
 from types import SimpleNamespace
+from operator import itemgetter
 
 from PySide6.QtWidgets import QPlainTextEdit, QScrollArea, QTabWidget
 from uff_host.deployment.models import Task, TaskDependency
@@ -25,7 +26,8 @@ class ArtifactDetails(QTabWidget):
         tabs = [(self.summary, "artifact_overview"),
                 (self.secondary, "signed_dependencies" if release else "payload_preview")]
         if release:
-            self.matrix = Table(["target", "running_version", "version", "security_counter", "state"], text)
+            self.members = ()
+            self.matrix = Table(["target", "running_version", "version", "security_counter", "state", "observed_at"], text)
             tabs.append((self.matrix, "release_matrix"))
             self.graph = PlanGraph(text)
             scroll = QScrollArea()
@@ -42,15 +44,8 @@ class ArtifactDetails(QTabWidget):
             manifest = data["manifest"]
             components = {item["name"]: item for item in manifest["components"]}
             ordered = [components[name] for name in data["order"]]
-            matrix = []
-            for member in ordered:
-                observed = (observations or {}).get(member["name"])
-                live = (observed.data.get("running_image") if observed and observed.state() == "device_online" else None)
-                match = live and all(live.get(k) == member[k] for k in ("version", "manifest_digest", "security_counter"))
-                matrix.append(dict(target=member["name"], running_version=live["version"] if live else "—",
-                                   version=member["version"], security_counter=member["security_counter"],
-                                   state=("device_unknown" if not live else "image_matches" if match else "image_differs")))
-            self.matrix.replace(matrix)
+            self.members = ordered
+            self.refresh_matrix(observations or {})
             self.secondary.replace([dict(c, digest=c["sha256"],
                                          requires=json.dumps(c["requires"], ensure_ascii=False))
                                     for c in ordered])
@@ -66,10 +61,25 @@ class ArtifactDetails(QTabWidget):
         self.summary.replace([{"field": self.text(k), "value": self.text(str(v))} for k, v in summary.items()])
         self.manifest.setPlainText(json.dumps(manifest, indent=2, ensure_ascii=False) if manifest else "")
 
+    def refresh_matrix(self, observations):
+        rows = []
+        for member in self.members:
+            sample = observations.get(member["name"])
+            live = sample.data.get("running_image") if sample and sample.state() == "device_online" else None
+            state = "device_unknown"
+            if live:
+                fields = ("version", "manifest_digest", "security_counter")
+                state = "image_matches" if all(live.get(k) == member[k] for k in fields) else "image_differs"
+            rows.append(dict(target=member["name"], running_version=live["version"] if live else "—",
+                             version=member["version"], security_counter=member["security_counter"],
+                             state=state, observed_at=sample.at if sample else "—"))
+        self.matrix.sync(rows, itemgetter("target"))
+
     def clear_evidence(self):
         self.summary.replace([])
         self.manifest.clear()
         if self.release:
+            self.members = ()
             self.matrix.replace([])
             self.secondary.replace([])
             self.graph.clear()
