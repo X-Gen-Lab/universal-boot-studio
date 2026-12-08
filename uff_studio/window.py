@@ -12,7 +12,6 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QFileDialog,
-    QFormLayout,
     QFrame,
     QHBoxLayout,
     QInputDialog,
@@ -20,7 +19,6 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMainWindow,
     QMessageBox,
-    QProgressBar,
     QPushButton,
     QVBoxLayout,
     QTabWidget,
@@ -32,12 +30,13 @@ from uff_host.api import DeviceError, Rejected, Station
 from .application.context import ApplicationController, ProjectInventory
 from .application.navigation import ObjectKind, ObjectRef
 from .application.diagnostics import recent_activity
-from .application.devices import conflicting_targets, inspect_serial, scan, serial_ports
+from .application.devices import inspect_serial, scan, serial_ports
 from .pages.devices import DeviceCenter
 from .pages.diagnostics import DiagnosticsPage
 from .pages.production import ProductionPage
 from .pages.boards import BoardsPage
 from .pages.history import HistoryPage
+from .pages.inspector import EvidenceKind, Inspection
 from .pages.firmware import FirmwarePage
 from .pages.artifact_details import ArtifactDetails
 from .runtime.operations import Operation, OperationManager
@@ -45,7 +44,7 @@ from .i18n import CAT, tr
 from .projects import Projects
 from .release_editor import ReleaseEditor
 from .pages.deployments import DeploymentsPage
-from .pages.deployment_review import DeploymentReview, single_review
+from .pages.upgrade import UpgradePage
 from .shell import build_shell, add_page
 from .style import sheet
 from .widgets import Builder, Table
@@ -70,9 +69,8 @@ class Window(QMainWindow):
         self.tasks.event.connect(self.live_event)
         self.tasks.idle.connect(self.schedule_refresh)
         self.selection = None
-        self.prechecked = None
-        self.observation = None
         self.detail_value = None
+        self.detail_kind = EvidenceKind.GENERAL
         self.logs = []
         self.setWindowTitle("Universal Boot Studio")
         self.resize(1380, 860)
@@ -216,7 +214,8 @@ class Window(QMainWindow):
         self.device_tabs = QTabWidget()
         layout.addWidget(self.device_tabs, 1)
         self.device_center = DeviceCenter(self.t, self.textbind, self.button, self.load_station,
-                                          self.probe, self.probe_all, self.details)
+                                          self.probe, self.probe_all,
+                                          lambda value: self.details(value, EvidenceKind.DEVICE))
         self.endpoints = self.device_center.endpoints
         self.add_tab(self.device_tabs, self.device_center, "devices")
         freshness = QTimer(self.device_center)
@@ -231,7 +230,7 @@ class Window(QMainWindow):
         self.textbind(lambda title: tabs.setTabText(index, title), key)
 
     def make_diagnostics(self, layout):
-        tabs = QTabWidget()
+        tabs = self.diagnostic_tabs = QTabWidget()
         layout.addWidget(tabs, 1)
         self.diagnostics_page = DiagnosticsPage(self.t, self.textbind, self.button, self.launch_read,
                                                 self.details, self.open_run_diagnostics)
@@ -250,57 +249,28 @@ class Window(QMainWindow):
         layout.addWidget(self.label("device_hint", "muted"))
         layout.addStretch()
 
-    def make_upgrade(self, l):
-        form = QFormLayout()
-        self.target, self.image, self.pending = QComboBox(), QComboBox(), QComboBox()
-        for key, box in (("target", self.target), ("image_pick", self.image), ("resume_job", self.pending)):
-            form.addRow(self.label(key), box)
-        self.target.currentIndexChanged.connect(self.clear_preflight)
-        self.image.currentIndexChanged.connect(self.clear_preflight)
-        self.pending.activated.connect(self.select_pending)
-        l.addLayout(form)
-        self.bind = QCheckBox()
-        self.direct = QCheckBox()
-        self.textbind(self.bind.setText, "bind")
-        self.textbind(self.direct.setText, "direct_ack")
-        l.addWidget(self.bind)
-        l.addWidget(self.direct)
-        self.row(
-            l,
-            self.button("preflight", self.preflight),
-            self.button("start", lambda: self.review_update("start"), True),
-            self.button("resume_action", lambda: self.review_update("resume")),
-        )
-        for key in ("received", "committed"):
-            bar = QProgressBar()
-            bar.setValue(0)
-            setattr(self, "bar_" + key, bar)
-            l.addWidget(self.label(key, "muted"))
-            l.addWidget(bar)
-        self.pause_btn = QPushButton()
-        self.textbind(self.pause_btn.setText, "pause_action")
-        self.pause_btn.clicked.connect(self.tasks.pause.set)
-        self.row(l, self.pause_btn, self.button("abort_action", lambda: self.run_update("abort")))
-        l.addStretch()
-
     def make_boards(self, l):
         self.boards_page = BoardsPage(self.t, self.textbind, self.launch, self.details)
         l.addWidget(self.boards_page)
 
     def make_history(self, l):
-        self.history_page = HistoryPage(lambda: self.lang, lambda: self.ws, self.textbind,
-                                        self.selected, self.launch_read)
+        self.history_page = HistoryPage(lambda: self.lang, self.button, self.launch_read, self.details,
+                                        self.open_run_diagnostics, self.show_related_events, self.link_history_runs)
         l.addWidget(self.history_page)
 
     def make_deployments(self, layout):
         self.deployment_tabs = QTabWidget()
         layout.addWidget(self.deployment_tabs, 1)
-        self.deployments_page = DeploymentsPage(self.t, self.textbind, self.launch, self.confirm, self.details)
+        self.deployments_page = DeploymentsPage(self.t, self.textbind, self.launch, self.confirm,
+                                                lambda value: self.details(value, EvidenceKind.DEPLOYMENT),
+                                                read=self.launch_read, diagnose=self.show_related_events,
+                                                history_changed=self.accept_run_catalog)
         self.tasks.idle.connect(self.deployments_page.idle)
         self.add_tab(self.deployment_tabs, self.deployments_page, "managed_deployment")
-        single = QWidget()
-        self.make_upgrade(QVBoxLayout(single))
-        self.add_tab(self.deployment_tabs, single, "upgrade")
+        self.upgrade_page = UpgradePage(self.t, self.textbind, self.label, self.button, self.combo,
+                                        lambda: self.s, self.tasks, self.launch, self.confirm,
+                                        self.details, self.error, self.statusBar().showMessage, self.append)
+        self.add_tab(self.deployment_tabs, self.upgrade_page, "upgrade")
         self.production_page = ProductionPage(self.t, self.textbind, self.button, self.launch,
                                               self.launch_read, self.run_batch)
         self.add_tab(self.deployment_tabs, self.production_page, "production")
@@ -312,6 +282,8 @@ class Window(QMainWindow):
     def navigate_to_row(self, row):
         if row >= 0:
             self.stack.setCurrentIndex(row)
+            if self.pages[row] == "history":
+                self.history_page.reload()
             self.render_objects()
 
     def open_page(self, page, tab=None):
@@ -359,7 +331,7 @@ class Window(QMainWindow):
             self.open_page("devices", 0)
             self.device_center.target(ref.key)
         elif ref.kind == ObjectKind.RUN:
-            self.open_run_diagnostics(ref.key)
+            self.open_run_diagnostics(ref.key, ref.task, ref.device, ref.attempt)
         elif ref.kind in {ObjectKind.ARTIFACT, ObjectKind.RELEASE, ObjectKind.JOB}:
             table = {ObjectKind.ARTIFACT: self.firmware_page.table,
                      ObjectKind.RELEASE: self.releases, ObjectKind.JOB: self.history_page.table}[ref.kind]
@@ -369,7 +341,8 @@ class Window(QMainWindow):
                     table.selectRow(index)
                     break
             if data is not None:
-                self.details(data)
+                kind = {ObjectKind.ARTIFACT: EvidenceKind.ARTIFACT, ObjectKind.RELEASE: EvidenceKind.RELEASE}
+                self.details(data, kind.get(ref.kind, EvidenceKind.GENERAL))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -433,7 +406,7 @@ class Window(QMainWindow):
     def update_activity(self):
         for action, operation in self.actions.items():
             action.setEnabled(self.operations.available(operation))
-        self.pause_btn.setEnabled(bool(self.worker and self.worker.request.can_pause))
+        self.upgrade_page.update_pause()
         self.production_page.busy = self.worker is not None
         self.production_page.update_controls()
         self.deployments_page.busy = self.worker is not None
@@ -459,16 +432,44 @@ class Window(QMainWindow):
         self.statusBar().showMessage(self.t("working"), 3000)
         return False
 
-    def open_run_diagnostics(self, run_id):
+    def accept_run_catalog(self, runs):
+        self.history_page.set_runs(runs)
+
+    def link_history_runs(self, runs):
+        self.objects["deployments"] = [
+            (run.id[:12] + " · " + self.t(run.state), None,
+             ObjectRef(ObjectKind.RUN, run.id, self.application.current.generation))
+            for run in runs
+        ]
+        self.render_objects()
+
+    def show_related_events(self, managed, subject, target=""):
+        self.open_page("diagnostics")
+        self.diagnostic_tabs.setCurrentIndex(0)
+        self.diagnostics_page.focus_events(managed, subject, target)
+
+    def open_run_diagnostics(self, run_id, task=None, device=None, attempt=None):
         from .runtime.dispatch import DispatchSession
 
-        context = self.deployments_page.context
-        if context:
-            def show(frame):
-                if self.deployments_page.context == context and self.deployments_page.session is None:
-                    self.deployments_page.accept_frame(frame)
-                    self.open_page("deployments", 0)
-            self.launch_read(lambda _: DispatchSession.frame(context, run_id), show)
+        page = self.deployments_page
+        context = page.context
+        if context is None:
+            return
+        self.selection = ObjectRef(ObjectKind.RUN, run_id, self.application.current.generation, task, device, attempt)
+        self.open_page("deployments", 0)
+        if page.session is not None:
+            if page.frame and page.frame.run_id == run_id:
+                page.select_task(task)
+            self.details(dict(run_id=run_id, task=task, device=device, attempt=attempt), EvidenceKind.DEPLOYMENT)
+            return
+
+        def show(frame):
+            if page.context == context and page.session is None:
+                page.accept_frame(frame)
+                page.select_task(task)
+                self.details(dict(run_id=run_id, task=task, device=device, attempt=attempt,
+                                  state=frame.state, hold=frame.fleet), EvidenceKind.DEPLOYMENT)
+        self.launch_read(lambda _: DispatchSession.frame(context, run_id), show, queueable=True)
 
     def append(self, key, data=None):
         from datetime import datetime, timezone
@@ -485,27 +486,13 @@ class Window(QMainWindow):
         self.log.setPlainText("\n".join(x for x in lines if find in x.casefold()))
         self.log.verticalScrollBar().setValue(self.log.verticalScrollBar().maximum())
 
-    def details(self, value):
-        self.detail_value = value
+    def details(self, value, kind=EvidenceKind.GENERAL):
+        self.detail_value, self.detail_kind = value, kind
         self.render_details()
         self.inspect_dock.show()
 
     def render_details(self):
-        def format_value(v, level=0):
-            prefix = "  " * level
-            if isinstance(v, dict):
-                lines = []
-                for k, x in v.items():
-                    if isinstance(x, (dict, list)):
-                        lines.extend([prefix + self.t(k), format_value(x, level + 1)])
-                    else:
-                        lines.append(prefix + self.t(k) + "   " + self.t(str(x)))
-                return "\n".join(lines)
-            if isinstance(v, list):
-                return "\n".join(format_value(x, level) for x in v)
-            return prefix + self.t(str(v))
-
-        self.inspector.setPlainText(format_value(self.detail_value) if self.detail_value is not None else "")
+        self.inspector.display(Inspection(self.detail_kind, self.detail_value), self.t)
 
     @Slot(str, object)
     def live_event(self, kind, data):
@@ -516,12 +503,7 @@ class Window(QMainWindow):
             self.error(data)
             return
         if kind in {"progress", "status"} and data.get("total"):
-            for key in ("received", "committed"):
-                bar = getattr(self, "bar_" + key)
-                bar.setValue(int(100 * data[key] / data["total"]))
-                bar.setFormat(f"{data[key]:,} / {data['total']:,} B  ·  %p%")
-        if kind == "status":
-            self.observation = data
+            self.upgrade_page.progress(data)
         self.append(kind, data)
 
     @Slot(object)
@@ -587,14 +569,12 @@ class Window(QMainWindow):
                              for a in arts if a["kind"] == "ufr"],
             "history": [(j["target"] + " · " + j["id"][:10], j, reference(ObjectKind.JOB, j["id"])) for j in jobs],
         }
-        self.render_objects()
         self.station_label.setText(
             self.t("station") + "   /   " + (station.instance if station else self.t("unconfigured"))
         )
         for widget, value in zip(self.metrics, (len(arts), len(endpoints), len(pending))):
             widget.setText(str(value))
         self.recent.replace(jobs[:8])
-        self.history_page.table.replace(jobs)
         self.library.replace(arts[:8])
         self.firmware_page.set_images(arts)
         self.firmware_page.set_sources(sources)
@@ -603,24 +583,13 @@ class Window(QMainWindow):
             self.releases.replace(release_artifacts)
         context = self.application.dispatch()
         self.deployments_page.configure(context, release_artifacts)
+        self.history_page.configure(self.ws, context, jobs)
+        self.link_history_runs(self.history_page.runs)
         self.diagnostics_page.configure(self.ws, context)
         self.production_page.configure(context, station, arts)
         self.update_fleet_action()
         self.device_center.configure(station)
-        self.combo(self.target, [(n, n) for n in endpoints])
-        self.combo(
-            self.image,
-            [(a["name"] + "  ·  " + a["digest"][:10], a["digest"]) for a in arts if a["kind"] == "ufi"],
-        )
-        self.combo(
-            self.pending,
-            [("—", None)]
-            + [
-                (j["target"] + " · " + self.t(j["state"]) + " · " + j["id"][:10], j["id"])
-                for j in pending
-                if json.loads(j["plan"]).get("kind") != "fleet"
-            ],
-        )
+        self.upgrade_page.configure(endpoints, arts, pending)
         self.show_activity()
 
     def load_station(self):
@@ -647,9 +616,8 @@ class Window(QMainWindow):
     def station_changed(self):
         self.selection = None
         self.detail_value = None
-        self.observation = None
-        self.inspector.clear()
-        self.clear_preflight()
+        self.inspector.clear_evidence()
+        self.upgrade_page.clear_preflight()
         self.refresh()
 
     def activate_project(self, projects, project_id):
@@ -659,11 +627,11 @@ class Window(QMainWindow):
         self.project_changed()
 
     def project_changed(self):
-        self.logs, self.detail_value, self.observation = [], None, None
+        self.logs, self.detail_value = [], None
         self.selection = None
         self.fleet_bind.setChecked(False)
-        self.clear_preflight()
-        self.inspector.clear()
+        self.upgrade_page.clear_preflight()
+        self.inspector.clear_evidence()
         self.translate()
         self.apply_inventory(ProjectInventory([], [], [], []))
         self.schedule_refresh()
@@ -753,7 +721,7 @@ class Window(QMainWindow):
             def show(data):
                 if self.firmware_page.table.chosen() == row:
                     self.firmware_page.evidence.show_data(row, data)
-                self.details(data)
+                self.details(data, EvidenceKind.ARTIFACT)
             tools = self.s.tools
             self.launch_read(lambda _: tools.firmware_details(row["digest"], pub), show)
 
@@ -794,7 +762,7 @@ class Window(QMainWindow):
             def show(data):
                 if self.releases.chosen() == row:
                     self.release_evidence.show_data(row, data)
-                self.details(data)
+                self.details(data, EvidenceKind.RELEASE)
             tools = self.s.tools
             self.launch_read(lambda _: tools.inspect(row["digest"], "ufr"), show)
 
@@ -839,9 +807,7 @@ class Window(QMainWindow):
 
         def project(samples):
             self.device_center.apply(station, samples)
-            if self.prechecked and any(
-                    row.target == self.prechecked["target"] and row.phase != "device_online" for row in samples):
-                self.clear_preflight()
+            self.upgrade_page.observation(samples)
 
         self.launch_read(lambda _: scan(station, targets), project)
 
@@ -853,41 +819,6 @@ class Window(QMainWindow):
         port, baud = self.port.currentText().strip(), int(self.baud.currentText())
         self.launch_read(lambda _: inspect_serial(port, baud))
 
-    def clear_preflight(self):
-        self.prechecked = None
-        self.bind.setChecked(False)
-        self.direct.setChecked(False)
-        for bar in (self.bar_received, self.bar_committed):
-            bar.setValue(0)
-            bar.setFormat("%p%")
-
-    def select_pending(self):
-        job = self.pending.currentData()
-        if job:
-            plan = json.loads(self.ws.job(job)["plan"])
-            self.target.setCurrentIndex(self.target.findData(plan["target"]))
-            self.image.setCurrentIndex(self.image.findData(plan["digest"]))
-        self.clear_preflight()
-
-    def preflight(self):
-        target, digest = self.target.currentData(), self.image.currentData()
-        if not target or not digest:
-            self.error(Rejected("STATION" if not target else "FORMAT"))
-            return
-        if self.s.station is not None and target in conflicting_targets(self.s.station):
-            self.error(Rejected("DEVICE_ENDPOINT_CONFLICT"))
-            return
-        self.clear_preflight()
-
-        def ready(data):
-            if (self.target.currentData(), self.image.currentData()) != (target, digest):
-                return
-            self.prechecked = data
-            self.details(data)
-            self.append("ready_check")
-
-        self.launch(lambda _: self.s.preview(target, digest), ready)
-
     def confirm(self, key):
         box = QMessageBox(self)
         box.setWindowTitle(self.t("operation"))
@@ -897,52 +828,6 @@ class Window(QMainWindow):
         box.setDefaultButton(back)
         box.exec()
         return box.clickedButton() is yes
-
-    def review_update(self, operation):
-        if not self.prechecked:
-            self.statusBar().showMessage(self.t("preflight"), 8000)
-            return
-        job = self.pending.currentData() if operation == "resume" else None
-        if operation == "resume" and not job:
-            self.error(Rejected("NO_JOB"))
-            return
-        review = DeploymentReview(self.t, single_review(self.prechecked, operation, job),
-                                  ask_operator=False, parent=self)
-        if review.exec() == QDialog.Accepted:
-            self.run_update(operation)
-
-    def run_update(self, op):
-        if not self.prechecked:
-            self.statusBar().showMessage(self.t("preflight"), 8000)
-            return
-        job = None if op == "start" else self.pending.currentData()
-        if op != "start" and not job:
-            self.error(Rejected("NO_JOB"))
-            return
-        if op == "abort" and not self.confirm("abort_warn"):
-            return
-        expected = self.prechecked
-        target, digest = self.target.currentData(), self.image.currentData()
-        binding, direct = self.bind.isChecked(), self.direct.isChecked()
-        if not binding or (expected["capabilities"]["strategy"] == "DIRECT" and not direct):
-            self.error(Rejected("BINDING" if not binding else "DIRECT"))
-            return
-        self.clear_preflight()
-        self.launch(
-            lambda notify: self.s.run(
-                target,
-                digest,
-                binding=binding,
-                direct=direct,
-                resume=job,
-                expected=expected,
-                pause=self.tasks.pause.is_set,
-                notify=notify,
-                operation="abort" if op == "abort" else "upgrade",
-            ),
-            lambda data: self.details({"state": data["state"], "job": data["id"]}),
-            can_pause=op != "abort",
-        )
 
     def closeEvent(self, event):
         if self.operations.active:

@@ -1,4 +1,4 @@
-# 交付验收 / Workbench qualification
+# 0.3 候选版交付验收 / 0.3 release candidate qualification
 
 本分支基于 Studio `5fc419b`，依赖 Host RC5、Tools RC3 与 `sdk-lock.json` 中的 Core Native。Studio 管理工作空间、操作输入、呈现和报告。Tools 验证 UFI/UFR，Host 管理计划、写入、资源和恢复，设备提供实际状态与确认。软件候选版本为 `0.3.0rc1`，各里程碑编号用于工作跟踪。
 
@@ -14,6 +14,8 @@ This branch builds on Studio `5fc419b` and uses the Host RC5, Tools RC3 and Core
 | M6 | 诊断中心读取单设备与调度日志，按运行、目标、类别和时间分页，并导出当前页的允许字段。协议页使用旧版单设备路径已有的帧元数据。调度日志包含事务和状态记录。 |
 | M7 | Native 工位支持 JSON 模板、扫码标签、批次审批、设备级读回结果和统计。设备标签用于生产追溯。生产账户与角色、物理身份绑定、独立硬件互锁和现场节拍需真实站点。 |
 | M8 | CI 覆盖 Linux、macOS、Windows，额外构建对应平台的 CPython 3.11 离线安装包。现场 HIL、长期工位稳定性、签名原生安装器和 1.0 正式发布待验收。 |
+
+当前开发线的边界见 [0.4 架构与资格](studio-0.4.md)。Current development status is in the [0.4 qualification record](studio-0.4.md).
 
 ## 量产模板 / Fixture recipe
 

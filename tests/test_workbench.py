@@ -138,6 +138,11 @@ def test_deployment_review_requires_final_approval_and_operator():
 
     app = QApplication.instance() or QApplication([])
     wizard = DeploymentReview(str, ({"station": "fixture"}, {}, {}, {}), ask_operator=True)
+    from uff_studio.pages.inspector import EvidenceView
+    first = wizard.page(0).findChild(EvidenceView)
+    assert first.structure.topLevelItemCount() == 1
+    assert "fixture" in first.toPlainText()
+    assert '"station": "fixture"' in first.raw.toPlainText()
     wizard.show()
     for page in range(4):
         assert wizard.currentId() == page

@@ -49,16 +49,17 @@ def test_gui_update_preflight_and_confirmation(native):
     app = QApplication.instance() or QApplication([])
     w = Window(s.ws, s.station, "en")
     w.open_page("deployments", 1)
-    w.target.setCurrentIndex(w.target.findData("power"))
-    w.image.setCurrentIndex(w.image.findData(artifact(s, "power.ufi")))
-    w.preflight()
+    page = w.upgrade_page
+    page.target.setCurrentIndex(page.target.findData("power"))
+    page.image.setCurrentIndex(page.image.findData(artifact(s, "power.ufi")))
+    page.preflight()
     wait(app, w)
-    assert w.prechecked and w.prechecked["identity"]["component_id"] == 1
-    w.bind.setChecked(True)
-    w.run_update("start")
+    assert page.prechecked and page.prechecked["identity"]["component_id"] == 1
+    page.binding.setChecked(True)
+    page.run_update("start")
     wait(app, w)
     row = s.ws.jobs()[0]
-    assert w.detail_value["state"] == "success" and w.bar_committed.value() == 100
+    assert w.detail_value["state"] == "success" and page.bars["committed"].value() == 100
     for language in ("zh", "en"):
         assert tr(language, "success") in report_html(s.ws.report(row["id"]), language)
     w.close()
@@ -84,7 +85,7 @@ def test_queued_reads_preserve_order_and_run_after_errors(bench):
 
     try:
         window.launch(wait_for_release, results.append, can_pause=True)
-        assert window.pause_btn.isEnabled()
+        assert window.upgrade_page.pause_btn.isEnabled()
         assert not window.tasks.submit(lambda _: "device write", results.append)
         window.launch(fail, queueable=True)
         window.boards_page.load_selected()
@@ -99,7 +100,7 @@ def test_queued_reads_preserve_order_and_run_after_errors(bench):
         assert results == ["first", "last"]
         assert window.boards_page.parts.records.rowCount() > 2
         assert any(kind == "error" for _, kind, _ in window.logs)
-        assert not window.pause_btn.isEnabled()
+        assert not window.upgrade_page.pause_btn.isEnabled()
     finally:
         unblock.set()
         wait(app, window)
@@ -126,7 +127,7 @@ def test_project_switch_isolates_artifacts_station_and_intent(bench):
         assert window.ws.artifacts() == [] and window.ws.jobs() == []
         with pytest.raises(Rejected, match="PRIVATE_LOCATION"):
             window.s.build("unused", catalog.root.root / "test.pem", None, 1)
-        assert window.s.station is None and window.prechecked is None
+        assert window.s.station is None and window.upgrade_page.prechecked is None
         assert "主控 / Controller" in window.worklabel.text()
         window.languages.setCurrentIndex(window.languages.findData("zh"))
         reopened = Window(services.ws)
@@ -265,6 +266,24 @@ def test_deployment_center_native_runs_reopens_and_exports(native, monkeypatch):
     assert report["plan_digest"] == plan.digest
     assert report["events"][-1]["sequence"] == page.frame.cursor
     assert any(e["kind"] == "fleet_release_intent" for e in report["events"])
+    assert report["latest_attempts"]["power/prepare"]
+    reopened.open_page("history")
+    wait(app, reopened)
+    assert reopened.history_page.table.chosen()["id"] == run_id
+    reopened.history_page.open_events()
+    wait(app, reopened)
+    diagnostics = reopened.diagnostics_page
+    assert diagnostics.scope.text() == run_id
+    index = next(i for i, row in enumerate(diagnostics.table.records.rows)
+                 if row["task"] == "power/prepare" and row["attempt"])
+    diagnostics.table.selectRow(index)
+    expected = diagnostics.table.chosen()
+    diagnostics.open_run()
+    wait(app, reopened)
+    assert reopened.selection.attempt == expected["attempt"]
+    assert page.table.chosen()["id"] == expected["task"]
+    assert reopened.detail_value["run_id"] == run_id
+
     reopened.close()
     reopened.deleteLater()
 
