@@ -1,5 +1,6 @@
 """Read-side deployment reports shared by History and the run workspace."""
 
+from dataclasses import dataclass
 import json
 from pathlib import Path
 
@@ -33,3 +34,17 @@ def export_run(context, run_id, destination):
         raise ValueError("OUTPUT_OVERLAP")
     write_atomic(path, json.dumps(run_report(context, run_id), indent=2, ensure_ascii=False).encode("utf-8"))
     return {"file": str(path)}
+
+
+@dataclass(frozen=True)
+class CommandAvailability:
+    """UI prerequisites in display order. Host rechecks authority at execution."""
+    missing: tuple[str, ...]
+
+    @classmethod
+    def check(cls, *conditions):
+        return cls(tuple(reason for satisfied, reason in conditions if not satisfied))
+
+    @property
+    def enabled(self):
+        return not self.missing

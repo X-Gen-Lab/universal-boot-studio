@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 
 from uff_host.deployment.models import RunState, TaskState
 from .deployment_views import AttemptTimeline, PlanGraph
-from ..application.deployment import export_run
+from ..application.deployment import CommandAvailability, export_run
 from ..runtime.dispatch import (
     CHANGING, RESUMABLE, RUNNING, UNSTARTED, Command, DispatchSession,
 )
@@ -449,11 +449,17 @@ class DeploymentsPage(QWidget):
         selected = self.table.chosen()
         state = selected["state"] if selected and frame else None
         expired = bool(frame and frame.expires_at <= time())
-        self.new_plan.setEnabled(idle)
-        self.new_plan.setToolTip("" if idle else self.text("working" if self.busy else "station_qualification_required"))
+        def gate(widget, *conditions):
+            decision = CommandAvailability.check(*conditions)
+            widget.setEnabled(decision.enabled)
+            widget.setToolTip("\n".join(self.text(reason) for reason in decision.missing))
+
+        station_ready = (context is not None, "station_qualification_required")
+        work_ready = (not self.busy, "working")
+        gate(self.new_plan, station_ready, work_ready)
         release_available = self.releases.currentData() is not None and getattr(context, "transport", "native") == "native"
-        self.inspect.setEnabled(bool(idle and release_available))
-        self.start.setEnabled(bool(idle and self.preview))
+        gate(self.inspect, station_ready, work_ready, (release_available, "select_signed_release"))
+        gate(self.start, station_ready, work_ready, (self.preview is not None, "review_live_required"))
         self.plan_details.setEnabled(self.plan is not None)
         self.supersede.setEnabled(bool(idle and release_available))
         self.releases.setEnabled(bool(idle and release_available))
@@ -463,8 +469,9 @@ class DeploymentsPage(QWidget):
         self.export.setEnabled(bool(context and frame))
         self.task_events.setEnabled(bool(frame and self.diagnose))
         self.pause_run.setEnabled(bool(in_session and frame and frame.state == RunState.RUNNING))
-        self.continue_run.setEnabled(bool(idle and frame and frame.state in RUNNING | {RunState.CREATED, RunState.PAUSED}
-                                          and not expired))
+        gate(self.continue_run, station_ready, work_ready,
+             (frame and frame.state in RUNNING | {RunState.CREATED, RunState.PAUSED}, "select_resumable_run"),
+             (not expired, "why_approval_expired"))
         self.renew.setEnabled(bool(idle and frame and frame.state in RUNNING | {RunState.PAUSED, RunState.BLOCKED}))
         self.pause_task.setEnabled(bool(in_session and state in CHANGING))
         self.cancel.setEnabled(bool(in_session and state in UNSTARTED and selected["id"] not in frame.attempts))
