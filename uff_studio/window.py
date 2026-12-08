@@ -68,6 +68,7 @@ class Window(QMainWindow):
         self.tasks.completed.connect(lambda: self.append("done"))
         self.tasks.event.connect(self.live_event)
         self.tasks.idle.connect(self.schedule_refresh)
+        self.tasks.idle.connect(self.reload_run_history)
         self.selection = None
         self.detail_value = None
         self.detail_kind = EvidenceKind.GENERAL
@@ -432,6 +433,10 @@ class Window(QMainWindow):
         self.statusBar().showMessage(self.t("working"), 3000)
         return False
 
+    def reload_run_history(self):
+        if self.deployments_page.frame is not None:
+            self.history_page.reload()
+
     def accept_run_catalog(self, runs):
         self.history_page.set_runs(runs)
 
@@ -497,7 +502,12 @@ class Window(QMainWindow):
     @Slot(str, object)
     def live_event(self, kind, data):
         if kind == "deployment_frame":
+            before = self.deployments_page.frame
             self.deployments_page.accept_frame(data)
+            if (self.pages[self.nav.currentRow()] == "deployments"
+                    and (before is None or before.run_id != data.run_id)):
+                self.details(dict(run_id=data.run_id, state=data.state, hold=data.fleet,
+                                  plan_digest=data.plan.digest), EvidenceKind.DEPLOYMENT)
             return
         if kind == "deployment_command_error":
             self.error(data)

@@ -1,7 +1,14 @@
 """Stable machine codes stay in reports. Human-facing strings switch live."""
 
 ROWS = """
-milestone|候选阶段|Candidate milestone
+run_committed|已持久化|Committed
+confirmed_short|已确认|Confirmed
+station_revision|工位修订|Station revision
+device_observation|设备观测|Device observation
+observation|观测字段|Observed fields
+slots|槽位|Slots
+running_image|运行镜像|Running image
+milestone|候选阶段|Milestone
 candidate_ready|准备完成|Ready
 candidate_activated|激活已受理|Activation accepted
 confirmed_count|APP 确认 {confirmed}/{total}|APP confirmed {confirmed}/{total}
@@ -53,7 +60,7 @@ diagnostic_older|较早|Older
 diagnostic_recovery|打开运行和恢复|Open run and recovery
 diagnostic_count|本页 {count} 条|{count} events on this page
 deployment_devices|设备进度|Device progress
-device_phase|最近读回阶段|Last observed phase
+device_phase|读回阶段|Device phase
 app_confirmation|APP 确认|APP confirmation
 verified_readback|已确认并回读|Confirmed and read back
 review_deployment|审查部署|Review deployment

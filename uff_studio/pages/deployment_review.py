@@ -52,9 +52,9 @@ class DeploymentReview(QWizard):
 
 def plan_review(plan):
     data = json.loads(plan.canonical_bytes())
-    devices = [dict(row, uid="uid_unavailable") for row in data["devices"]]
     return (
-        {"station": plan.station_id, "station_revision": plan.station_revision, "devices": devices},
+        {"station": plan.station_id, "station_revision": plan.station_revision,
+         "uid": "uid_unavailable", "devices": data["devices"]},
         {"release_digest": plan.release_digest, "release_sequence": plan.release_sequence,
          "signed_order": plan.release_order, "members": data["jobs"]},
         {"verified_devices": len(plan.devices), "preflight": "passed", "admission": "repeat_before_write"},

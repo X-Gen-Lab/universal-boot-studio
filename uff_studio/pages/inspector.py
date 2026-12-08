@@ -92,14 +92,17 @@ class EvidenceView(QTabWidget):
                     add(item, child_key, child)
             elif isinstance(value, (tuple, list)):
                 for index, child in enumerate(value, start=1):
-                    name = child.get("name") or child.get("id") or child.get("device_id") if isinstance(child, Mapping) else child
-                    add(item, name if name is not None else index, child if isinstance(child, Mapping) else None)
-            return item
+                    if isinstance(child, Mapping):
+                        name = child.get("name") or child.get("id") or child.get("device_id") or index
+                        add(item, name, child)
+                    else:
+                        add(item, child if child is not None else index, None)
 
         self.structure.setUpdatesEnabled(False)
         try:
             for title, values in document.sections():
-                add(self.structure, title, values)
+                add(self.structure, title, values[title] if isinstance(values, Mapping)
+                    and list(values) == [title] else values)
             self.structure.expandToDepth(1)
         finally:
             self.structure.setUpdatesEnabled(True)

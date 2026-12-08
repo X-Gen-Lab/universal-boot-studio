@@ -73,7 +73,7 @@ class DeploymentsPage(QWidget):
         self.table.selectionModel().currentChanged.connect(self.update_controls)
         self.table.activated.connect(lambda _: self.inspect_task())
 
-        self.devices = Table(["target", "received", "committed", "milestone", "device_phase", "app_confirmation"], text)
+        self.devices = Table(["target", "received", "run_committed", "milestone", "device_phase", "app_confirmation"], text)
         self.resources = Table(["task_label", "resource_id", "owner", "wait_reason"], text)
         self.graph = PlanGraph(text)
         self.timeline = AttemptTimeline(text)
@@ -371,10 +371,10 @@ class DeploymentsPage(QWidget):
                 total = progress[1] if progress else 0
                 devices.append(dict(target=job.id,
                                     received=f"{received:,} / {total:,} B" if received is not None else "—",
-                                    committed=f"{progress[0]:,} / {total:,} B" if progress else "—",
+                                    run_committed=f"{progress[0]:,} / {total:,} B" if progress else "—",
                                     milestone=self.text(milestone.get(job.id, "—")),
                                     device_phase=self.text(phase) if phase else "—",
-                                    app_confirmation=self.text("verified_readback")
+                                    app_confirmation=self.text("confirmed_short")
                                     if frame and job.id in frame.confirmed else "—"))
         self.devices.sync(devices, itemgetter("target"))
         self.resources.sync(waits, itemgetter("task_label", "resource_id", "owner", "reason_code"))
