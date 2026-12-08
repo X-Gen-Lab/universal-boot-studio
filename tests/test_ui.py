@@ -397,7 +397,7 @@ def test_background_failure_does_not_leak_after_project_switch(bench):
         window.deleteLater()
 
 
-def test_native_unified_single_creates_one_managed_run(native, monkeypatch):
+def test_deployment_center_native_unified_single_creates_one_managed_run(native, monkeypatch):
     from uff_host.deployment.models import RunState
     from uff_studio.pages.create_deployment import CreateDeployment
 
