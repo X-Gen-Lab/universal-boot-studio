@@ -3,8 +3,10 @@
 import json
 
 from PySide6.QtWidgets import (
-    QCheckBox, QFormLayout, QLineEdit, QPlainTextEdit, QVBoxLayout, QWizard, QWizardPage,
+    QCheckBox, QFormLayout, QLineEdit, QVBoxLayout, QWizard, QWizardPage,
 )
+
+from .inspector import EvidenceKind, EvidenceView, Inspection
 
 
 class DeploymentReview(QWizard):
@@ -16,14 +18,19 @@ class DeploymentReview(QWizard):
         for button, key in ((QWizard.NextButton, "next"), (QWizard.BackButton, "back"),
                             (QWizard.CancelButton, "cancel"), (QWizard.FinishButton, "approve_plan")):
             self.setButtonText(button, text(key))
-        titles = ("review_targets", "review_artifacts", "review_preflight", "review_plan")
-        for key, value in zip(titles, steps, strict=True):
+        pages = (
+            ("review_targets", EvidenceKind.TARGETS),
+            ("review_artifacts", EvidenceKind.ARTIFACT),
+            ("review_preflight", EvidenceKind.PREFLIGHT),
+            ("review_plan", EvidenceKind.DEPLOYMENT),
+        )
+        for (key, kind), value in zip(pages, steps, strict=True):
             page = QWizardPage()
             page.setTitle(text(key))
-            box = QPlainTextEdit()
-            box.setReadOnly(True)
-            box.setPlainText(json.dumps(value, ensure_ascii=False, indent=2))
-            QVBoxLayout(page).addWidget(box)
+            page.setSubTitle(text(key + "_hint"))
+            evidence = EvidenceView()
+            evidence.display(Inspection(kind, value), text)
+            QVBoxLayout(page).addWidget(evidence)
             self.addPage(page)
         page = QWizardPage()
         page.setTitle(text("review_approval"))
@@ -46,7 +53,8 @@ class DeploymentReview(QWizard):
 def plan_review(plan):
     data = json.loads(plan.canonical_bytes())
     return (
-        {"station": plan.station_id, "station_revision": plan.station_revision, "devices": data["devices"]},
+        {"station": plan.station_id, "station_revision": plan.station_revision,
+         "uid": "uid_unavailable", "devices": data["devices"]},
         {"release_digest": plan.release_digest, "release_sequence": plan.release_sequence,
          "signed_order": plan.release_order, "members": data["jobs"]},
         {"verified_devices": len(plan.devices), "preflight": "passed", "admission": "repeat_before_write"},
@@ -58,7 +66,7 @@ def plan_review(plan):
 
 def single_review(snapshot, operation, job):
     return (
-        {key: snapshot[key] for key in ("instance", "target", "endpoint", "identity")},
+        {"uid": "uid_unavailable", **{key: snapshot[key] for key in ("instance", "target", "endpoint", "identity")}},
         {"digest": snapshot["digest"], **snapshot["image"]},
         {"observed": snapshot["status"], "capabilities": snapshot["capabilities"]},
         {"operation": operation, "job": job, "strategy": snapshot["capabilities"]["strategy"],

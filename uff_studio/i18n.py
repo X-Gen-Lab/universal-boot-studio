@@ -1,6 +1,31 @@
 """Stable machine codes stay in reports. Human-facing strings switch live."""
 
 ROWS = """
+run_committed|已持久化|Committed
+confirmed_short|已确认|Confirmed
+station_revision|工位修订|Station revision
+device_observation|设备观测|Device observation
+observation|观测字段|Observed fields
+slots|槽位|Slots
+running_image|运行镜像|Running image
+milestone|候选阶段|Milestone
+candidate_ready|准备完成|Ready
+candidate_activated|激活已受理|Activation accepted
+confirmed_count|APP 确认 {confirmed}/{total}|APP confirmed {confirmed}/{total}
+record_kind|记录类型|Record type
+related_events|关联事件|Related events
+evidence_fields|证据字段|Evidence fields
+evidence_raw|原始证据|Raw evidence
+additional_evidence|其他证据|Additional evidence
+artifact_verification|制品验证|Artifact verification
+run_identity|运行标识|Run identity
+run_evidence|流程与安全证据|Execution and safety evidence
+review_targets_hint|核对工位、目标设备和身份匹配范围。|Review the station, target devices and scope of identity matching.
+review_artifacts_hint|核对固件来源、完整摘要及已签名发布顺序。|Review firmware sources, full digests and signed release order.
+review_preflight_hint|查看预检证据及写入前的准入条件。|Review preflight evidence and the admission checks before writes.
+review_plan_hint|检查计划、执行顺序、依赖和授权范围。|Review the plan, execution order, dependencies and permissions.
+verified_devices|角色匹配的目标数|Role-matched targets
+repeat_before_write|写入前再次核验|Recheck before writing
 DEPLOYMENT_EVENT_GAP|运行日志存在缺口，无法同步权威快照。|The deployment journal has a gap and the authoritative snapshot could not be synchronized.
 diagnostic_transaction|事务 ID|Transaction ID
 diagnostic_problems_only|仅警告|Warnings only
@@ -35,7 +60,7 @@ diagnostic_older|较早|Older
 diagnostic_recovery|打开运行和恢复|Open run and recovery
 diagnostic_count|本页 {count} 条|{count} events on this page
 deployment_devices|设备进度|Device progress
-device_phase|最近读回阶段|Last observed phase
+device_phase|读回阶段|Device phase
 app_confirmation|APP 确认|APP confirmation
 verified_readback|已确认并回读|Confirmed and read back
 review_deployment|审查部署|Review deployment

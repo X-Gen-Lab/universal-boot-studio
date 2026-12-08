@@ -28,7 +28,7 @@ def sheet(dark):
         QLineEdit,QComboBox,QPlainTextEdit,QTextBrowser,QTableView,QTreeWidget {{background:{panel};border:1px solid {rule};
             border-radius:4px;selection-background-color:{selected};selection-color:{ink};}}
         QLineEdit,QComboBox {{padding:6px;min-height:18px;}}
-        QTableView {{alternate-background-color:{alt};}}
+        QTableView,QTreeWidget {{alternate-background-color:{alt};}}
         QTabWidget::pane {{border:1px solid {rule};background:{bg};}}
         QTabBar::tab {{background:{alt};color:{dim};padding:7px 10px;border-top:2px solid transparent;}}
         QTabBar::tab:selected {{background:{panel};color:{ink};border-top-color:{accent};}}

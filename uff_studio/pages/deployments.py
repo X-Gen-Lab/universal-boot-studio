@@ -1,7 +1,6 @@
 """Bilingual Protected Fleet plans, runs, controls and reports."""
 
 import json
-from pathlib import Path
 from operator import itemgetter
 import sys
 from time import time
@@ -14,19 +13,21 @@ from PySide6.QtWidgets import (
 
 from uff_host.deployment.models import RunState, TaskState
 from .deployment_views import AttemptTimeline, PlanGraph
-from ..files import write_atomic
+from ..application.deployment import export_run
 from ..runtime.dispatch import (
-    CHANGING, RESUMABLE, RUNNING, UNSTARTED, Command, DispatchSession, RunProjection,
+    CHANGING, RESUMABLE, RUNNING, UNSTARTED, Command, DispatchSession,
 )
 from ..widgets import Table
 from .deployment_review import DeploymentReview, plan_review
 
 
 class DeploymentsPage(QWidget):
-    def __init__(self, text, bind, launch, confirm, details):
+    def __init__(self, text, bind, launch, confirm, details, read=None, diagnose=None, history_changed=None):
         super().__init__()
         self.text, self.bind, self.launch = text, bind, launch
         self.confirm, self.details = confirm, details
+        self.read = read or launch
+        self.diagnose, self.history_changed = diagnose, history_changed
         self.context = self.preview = self.frame = self.session = None
         self.busy = False
         self.runs = ()
@@ -70,8 +71,9 @@ class DeploymentsPage(QWidget):
         self.row(layout, self.filter, self.pause_run, self.continue_run, self.renew)
         self.table = Table(["task_label", "target", "state", "transfer", "task_dependencies", "task_condition"], text)
         self.table.selectionModel().currentChanged.connect(self.update_controls)
+        self.table.activated.connect(lambda _: self.inspect_task())
 
-        self.devices = Table(["target", "received", "committed", "device_phase", "app_confirmation"], text)
+        self.devices = Table(["target", "received", "run_committed", "milestone", "device_phase", "app_confirmation"], text)
         self.resources = Table(["task_label", "resource_id", "owner", "wait_reason"], text)
         self.graph = PlanGraph(text)
         self.timeline = AttemptTimeline(text)
@@ -82,7 +84,7 @@ class DeploymentsPage(QWidget):
         timeline_layout.setContentsMargins(6, 6, 6, 6)
         timeline_layout.addWidget(self.timeline_resource)
         timeline_layout.addWidget(self.scroll(self.timeline), 1)
-        tabs = QTabWidget()
+        tabs = self.tabs = QTabWidget()
         for key, page in (("deployment_devices", self.devices), ("tasks_view", self.table), ("dag_view", self.scroll(self.graph)),
                           ("resource_waits", self.resources), ("timeline", timeline_panel)):
             index = tabs.addTab(page, "")
@@ -92,7 +94,8 @@ class DeploymentsPage(QWidget):
         self.pause_task = self.button("pause_task", lambda: self.task_command("pause_task"))
         self.resume_task = self.button("resume_task", lambda: self.task_command("resume_task"))
         self.cancel = self.button("cancel_task", lambda: self.task_command("cancel"))
-        self.row(layout, self.pause_task, self.resume_task, self.cancel)
+        self.task_events = self.button("related_events", self.related_events)
+        self.row(layout, self.pause_task, self.resume_task, self.cancel, self.task_events)
 
     def button(self, key, callback, primary=False):
         button = QPushButton()
@@ -154,6 +157,8 @@ class DeploymentsPage(QWidget):
                    [(entry.id, entry.id) for entry in (plan.resources if plan else ())])
         self.render_summary()
         self.render_tables()
+        self.graph.update()
+        self.timeline.update()
         for table in (self.table, self.devices, self.resources):
             table.records.headerDataChanged.emit(Qt.Horizontal, 0, len(table.records.columns) - 1)
             if table.records.rows:
@@ -161,9 +166,13 @@ class DeploymentsPage(QWidget):
 
     def render_summary(self):
         if self.frame is not None:
-            self.summary.setText(self.text("run_summary").format(
+            summary = self.text("run_summary").format(
                 run=self.frame.run_id[:12], state=self.text(self.frame.state),
-                hold=self.text("fleet_" + self.frame.fleet.lower()) if self.frame.fleet else "—"))
+                hold=self.text("fleet_" + self.frame.fleet.lower()) if self.frame.fleet else "—")
+            if self.frame.plan.jobs:
+                summary += " · " + self.text("confirmed_count").format(
+                    confirmed=len(self.frame.confirmed), total=len(self.frame.plan.jobs))
+            self.summary.setText(summary)
         elif self.preview is not None:
             self.summary.setText(self.text("plan_summary").format(
                 sequence=self.preview.release_sequence, digest=self.preview.digest
@@ -243,16 +252,21 @@ class DeploymentsPage(QWidget):
     def reload_history(self):
         context = self.context
         if context:
-            self.launch(lambda _: context.history(), self.set_history)
+            self.read(lambda _: context.history(), self.set_history)
 
     def set_history(self, runs):
         self.runs = runs
         self.translate()
+        if self.history_changed is not None:
+            self.history_changed(runs)
 
     def open_selected(self):
         context, run_id = self.context, self.history.currentData()
         if context and run_id:
-            self.launch(lambda _: DispatchSession.frame(context, run_id), self.accept_frame)
+            def received(frame):
+                if self.context == context and self.session is None:
+                    self.accept_frame(frame)
+            self.read(lambda _: DispatchSession.frame(context, run_id), received)
 
     def show_details(self):
         if self.plan is not None:
@@ -266,18 +280,31 @@ class DeploymentsPage(QWidget):
                                               str(context.workspace.root / "reports" / (frame.run_id + ".json")),
                                               "*.json")
         if path:
-            def report(_):
-                store = context.monitor()
-                current = RunProjection(store.plan(frame.run_id), frame.run_id).frame(store)
-                data = {"run_id": current.run_id, "state": current.state, "hold": current.fleet,
-                        "plan_digest": current.plan.digest, "plan": json.loads(current.plan.canonical_bytes()),
-                        "tasks": current.states,
-                        "events": [{"sequence": e.sequence, "task": e.task_id, "job": e.job_id,
-                                    "attempt": e.attempt_id, "kind": e.kind, "recorded_ms": e.recorded_ms,
-                                    "payload": e.payload} for e in store.events(current.run_id)[:current.cursor]]}
-                write_atomic(Path(path), json.dumps(data, indent=2, ensure_ascii=False).encode("utf-8"))
-                return {"file": path}
-            self.launch(report)
+            self.read(lambda _: export_run(context, frame.run_id, path))
+
+    def select_task(self, task_id):
+        if not task_id:
+            return
+        self.filter.setCurrentIndex(0)
+        for index, row in enumerate(self.table.records.rows):
+            if row["id"] == task_id:
+                self.tabs.setCurrentIndex(1)
+                self.table.selectRow(index)
+                self.table.scrollTo(self.table.currentIndex())
+                break
+
+    def inspect_task(self):
+        item = self.table.chosen()
+        if item and self.frame:
+            self.details(dict(run_id=self.frame.run_id, plan_digest=self.frame.plan.digest,
+                              task=item["id"], device=item["target"], attempt=item["attempt_id"],
+                              state=item["state"], hold=self.frame.fleet, reason=item["task_condition"]))
+
+    def related_events(self):
+        item = self.table.chosen()
+        if self.frame and self.diagnose is not None:
+            target = item["target"] if item and item["target"] != "—" else ""
+            self.diagnose(True, self.frame.run_id, target)
 
     def command(self, name, task_id=None, note=""):
         if self.frame is None:
@@ -324,10 +351,17 @@ class DeploymentsPage(QWidget):
             if frame:
                 for blocker in frame.waits.get(task.id, ()):
                     waits.append(dict(task_label=task.id, resource_id=blocker["resource_id"],
-                                      owner=blocker["owner"], wait_reason=self.text("wait_" + blocker["reason"])))
+                                      owner=blocker["owner"], reason_code=blocker["reason"],
+                                      wait_reason=self.text("wait_" + blocker["reason"])))
         self.table.sync(rows, itemgetter("id"))
         devices = []
         if plan:
+            milestone = {}
+            if frame:
+                for task in plan.tasks:
+                    if task.operation in {"prepare", "activate"} and states.get(task.id) == TaskState.SUCCEEDED:
+                        if task.operation == "activate" or task.job_id not in milestone:
+                            milestone[task.job_id] = "candidate_activated" if task.operation == "activate" else "candidate_ready"
             for job in plan.jobs:
                 if target_filter and target_filter != job.id:
                     continue
@@ -337,12 +371,13 @@ class DeploymentsPage(QWidget):
                 total = progress[1] if progress else 0
                 devices.append(dict(target=job.id,
                                     received=f"{received:,} / {total:,} B" if received is not None else "—",
-                                    committed=f"{progress[0]:,} / {total:,} B" if progress else "—",
+                                    run_committed=f"{progress[0]:,} / {total:,} B" if progress else "—",
+                                    milestone=self.text(milestone.get(job.id, "—")),
                                     device_phase=self.text(phase) if phase else "—",
-                                    app_confirmation=self.text("verified_readback")
+                                    app_confirmation=self.text("confirmed_short")
                                     if frame and job.id in frame.confirmed else "—"))
         self.devices.sync(devices, itemgetter("target"))
-        self.resources.sync(waits, itemgetter("task_label", "resource_id", "owner", "wait_reason"))
+        self.resources.sync(waits, itemgetter("task_label", "resource_id", "owner", "reason_code"))
         if plan:
             self.graph.show_plan(plan, states)
         else:
@@ -378,10 +413,11 @@ class DeploymentsPage(QWidget):
         self.plan_details.setEnabled(self.plan is not None)
         self.supersede.setEnabled(bool(idle and release_available))
         self.releases.setEnabled(bool(idle and release_available))
-        self.history.setEnabled(bool(idle and self.runs))
-        self.reload.setEnabled(bool(idle))
-        self.open_run.setEnabled(bool(idle and self.history.currentData()))
-        self.export.setEnabled(bool(idle and frame))
+        self.history.setEnabled(bool(context and self.runs))
+        self.reload.setEnabled(context is not None)
+        self.open_run.setEnabled(bool(context and not in_session and self.history.currentData()))
+        self.export.setEnabled(bool(context and frame))
+        self.task_events.setEnabled(bool(frame and self.diagnose))
         self.pause_run.setEnabled(bool(in_session and frame and frame.state == RunState.RUNNING))
         self.continue_run.setEnabled(bool(idle and frame and frame.state in RUNNING | {RunState.CREATED, RunState.PAUSED}
                                           and not expired))

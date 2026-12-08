@@ -3,6 +3,7 @@
 from PySide6.QtCore import QSize, Qt
 
 from .runtime.operations import Operation
+from .pages.inspector import EvidenceView
 from PySide6.QtGui import QIcon, QKeySequence
 from PySide6.QtWidgets import (
     QComboBox, QDockWidget, QFrame, QLabel, QLineEdit, QListWidget,
@@ -100,8 +101,7 @@ def build_shell(self):
     bar.addWidget(theme)
 
     self.inspect_dock = dock(self, "inspector", "inspector", Qt.RightDockWidgetArea)
-    self.inspector = QPlainTextEdit()
-    self.inspector.setReadOnly(True)
+    self.inspector = EvidenceView()
     self.inspect_dock.setWidget(self.inspector)
     self.resizeDocks([self.inspect_dock], [300], Qt.Horizontal)
 

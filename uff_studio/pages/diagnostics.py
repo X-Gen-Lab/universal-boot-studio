@@ -103,7 +103,7 @@ class DiagnosticsPage(QWidget):
                                      diagnostic_kind=self.text(row["kind"]), severity=self.text(row["severity"])) for row in self.rows])
             self.update_controls()
 
-        self.launch(lambda _: event_page(workspace, context, *args), done)
+        self.launch(lambda _: event_page(workspace, context, *args), done, queueable=True)
 
     def update_controls(self):
         self.newer.setEnabled(len(self.before) > 1)
@@ -119,10 +119,20 @@ class DiagnosticsPage(QWidget):
             self.details({key: row[key] for key in ("sequence", "kind", "severity", "target", "task", "attempt", "payload")
                           if row[key] != ""})
 
+    def focus_events(self, managed, subject, target=""):
+        self.source.setCurrentIndex(self.source.findData("diagnostic_managed" if managed else "diagnostic_legacy"))
+        self.category.setCurrentIndex(0)
+        self.scope.setText(subject)
+        self.target.setText(target)
+        for field in (self.kind, self.since, self.transaction):
+            field.clear()
+        self.problems_only.setChecked(False)
+        self.reload()
+
     def open_run(self):
         row = self.table.chosen()
         if row and self.source.currentData() == "diagnostic_managed":
-            self.inspect_run(row["subject"])
+            self.inspect_run(row["subject"], row["task"], row["target"], row["attempt"])
 
     def export(self):
         if not self.rows:
