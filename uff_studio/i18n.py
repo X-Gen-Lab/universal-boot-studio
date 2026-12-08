@@ -374,6 +374,8 @@ error|操作未完成|Operation incomplete
 IO|无法访问文件或设备。请核对路径、驱动和端口占用。|Check the file path, device driver and endpoint ownership.
 INVALID|输入或设备应答未通过校验，请检查详细记录。|Input or device response failed validation. Review the details.
 DENIED|设备拒绝请求，请核对事务、维护授权和设备阶段。|The device rejected the request. Check transaction, maintenance authorization and device phase.
+LEGACY_UID_REQUIRED|旧事务没有原设备 UID。请保留记录并进入受控恢复。|The original device UID was not recorded. Preserve the job for controlled recovery.
+STATION_PROVIDER_REQUIRED|此工位要求托管部署和工位准入。请在部署中心核对资格。|This station requires managed admission. Check its qualification in Deployment.
 STATION|请选择有效的工位配置。Native 端点还需要指定本地模拟器。|Select a valid station. Native endpoints also require a local simulator binary.
 TARGET|镜像身份与目标策略或设备不匹配。|Image identity does not match the policy or device.
 HARDWARE|硬件修订超出镜像支持范围。|Hardware revision is outside the image range.

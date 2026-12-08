@@ -69,6 +69,16 @@ def collect_offline(folder, dist, lock, commit):
     return assets
 
 
+def open_hardware_orders(path):
+    inventory = json.loads(path.read_text(encoding="utf-8"))
+    orders = inventory["orders"]
+    expected = [f"H{i}" for i in range(1, 8)]
+    if (inventory["schema"] != 1 or [order["id"] for order in orders] != expected
+            or any(order["status"] != "open" or not order["evidence"] for order in orders)):
+        raise ValueError("Incomplete physical work orders for this software-only candidate")
+    return expected
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tag")
@@ -110,7 +120,9 @@ def main():
     core_run = next(r for r in core_runs["workflow_runs"] if r["head_sha"] == core["commit"])
     dist = Path("dist")
     offline = collect_offline(Path("offline"), dist, lock, head)
-    receipt = dict(studio=dict(version=version, commit=head, url=run["html_url"]), core=core,
+    gate_path = source / "docs/hardware-gates.json"
+    receipt = dict(software_gate="H0", open_physical_gates=open_hardware_orders(gate_path),
+                   studio=dict(version=version, commit=head, url=run["html_url"]), core=core,
                    tools=lock["tools"], host=lock["host"], jobs=results,
                    core_qualification=core_run["html_url"], offline=offline, physical_hil="plans only")
     (dist / "qualification.json").write_text(json.dumps(receipt, indent=2) + "\n")
@@ -118,6 +130,7 @@ def main():
         for path in sorted(Path("junit").glob("*/qualification.xml")):
             archive.write(path, path.relative_to("junit"))
     with ZipFile(dist / "hil-work-orders.zip", "w", ZIP_DEFLATED) as archive:
+        archive.write(gate_path, "engineering-gates.json")
         for name in ("nucleo-f103rb", "stm32f407g-disc1"):
             path = Path("core/boards") / name / "board.toml"
             plan = subprocess.check_output(["python", "core/tools/hil/qualify.py", "plan", "--board", path])

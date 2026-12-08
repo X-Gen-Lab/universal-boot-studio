@@ -166,6 +166,17 @@ def test_candidate_release_binds_offline_assets_to_source_and_sdk_lock(tmp_path)
     import pytest
     from scripts.release_receipt import collect_offline, release_tag
 
+    from pathlib import Path
+    from scripts.release_receipt import open_hardware_orders
+    gates = Path(__file__).resolve().parents[1] / "docs/hardware-gates.json"
+    assert open_hardware_orders(gates) == [f"H{i}" for i in range(1, 8)]
+    unverified = json.loads(gates.read_text())
+    unverified["orders"][0]["status"] = "passed"
+    draft = tmp_path / "incorrect-gates.json"
+    draft.write_text(json.dumps(unverified))
+    with pytest.raises(ValueError, match="physical work orders"):
+        open_hardware_orders(draft)
+    assert release_tag("0.5.0rc1") == "v0.5.0-rc.1"
     assert release_tag("0.3.0rc1") == "v0.3.0-rc.1"
     assert release_tag("0.1.1") == "v0.1.1"
     with pytest.raises(ValueError):

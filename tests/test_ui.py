@@ -428,3 +428,17 @@ def test_deployment_center_native_unified_single_creates_one_managed_run(native,
     assert page.frame.state == RunState.COMPLETED and page.frame.confirmed == {"power"}
     assert len(page.context.history()) == 1
     window.close()
+
+
+def test_site_authority_disables_legacy_write_controls(bench):
+    from uff_host.api import Endpoint
+
+    _, service = bench
+    app = QApplication.instance() or QApplication([])
+    service.station.endpoints["power"] = Endpoint("serial", "test-route", {"power_domain": "main"})
+    window = Window(service.ws, service.station, "en")
+    window.upgrade_page.update_pause()
+    for button in window.upgrade_page.write_buttons:
+        assert not button.isEnabled()
+        assert "managed" in button.toolTip().lower()
+    window.close()

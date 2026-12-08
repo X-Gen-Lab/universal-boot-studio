@@ -218,3 +218,43 @@ def test_pyserial_pty_queries_and_upgrades_native(native):
     finally:
         os.close(master)
         os.close(slave)
+
+
+def test_managed_pty_run_reopens_original_uid_and_verified_image(native):
+    """Exercise the Studio/Host public boundary on a serial link to the software peer."""
+    import os
+    import subprocess
+    import tty
+    from contextlib import ExitStack
+    from uff_host.api import Station
+    from uff_host.deployment.models import RunState
+    from uff_studio.runtime.dispatch import DispatchContext, DispatchSession
+
+    root, services = native
+    uid = "power-fixture"
+    station_file = root / "pty-station.json"
+    config = json.loads(services.station.config_path.read_text())
+    digest = artifact(services, "power.ufi")
+    with ExitStack() as cleanup:
+        master, slave = os.openpty()
+        cleanup.callback(os.close, master)
+        cleanup.callback(os.close, slave)
+        tty.setraw(slave)
+        config["endpoints"] = {"power": dict(kind="serial", address=os.ttyname(slave),
+                                              options=dict(expected_uid=uid.encode().hex(), qualification="pty"))}
+        station_file.write_text(json.dumps(config))
+        peer = subprocess.Popen([services.station.native, "--flash", str(root / "managed.nor"),
+                                 "--public-key", str(root / "image.sec1"), "--maintenance", "--self-test",
+                                 "pass", "--fixture-uid", uid], stdin=master, stdout=master)
+        cleanup.callback(peer.wait, 5)
+        cleanup.callback(peer.terminate)
+        context = DispatchContext.from_station(services.ws, Station(station_file))
+        assert context.transport == "serial"
+        plan = context.api().create_plan("independent", {"power": digest})
+        assert plan.jobs[0].device_id == "uid/" + uid.encode().hex()
+        frame = DispatchSession(context).run(lambda *_: None, plan=plan, operator="fixture")
+        assert frame.state == RunState.COMPLETED and frame.confirmed == {"power"}
+        reopened = DispatchContext.from_station(services.ws, Station(station_file))
+        restored = DispatchSession.frame(reopened, frame.run_id)
+        assert restored.confirmed == {"power"} and restored.plan.digest == plan.digest
+        assert reopened.monitor().device_job(frame.run_id, "power").transaction == 1
