@@ -69,6 +69,16 @@ def collect_offline(folder, dist, lock, commit):
     return assets
 
 
+def open_hardware_orders(path):
+    inventory = json.loads(path.read_text(encoding="utf-8"))
+    orders = inventory["orders"]
+    expected = [f"H{i}" for i in range(1, 8)]
+    if (inventory["schema"] != 1 or [order["id"] for order in orders] != expected
+            or any(order["status"] != "open" or not order["evidence"] for order in orders)):
+        raise ValueError("Incomplete physical work orders for this software-only candidate")
+    return expected
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tag")
@@ -111,10 +121,7 @@ def main():
     dist = Path("dist")
     offline = collect_offline(Path("offline"), dist, lock, head)
     gate_path = source / "docs/hardware-gates.json"
-    gates = json.loads(gate_path.read_text(encoding="utf-8"))
-    if [order["id"] for order in gates["orders"] if order["status"] == "open"] != [f"H{i}" for i in range(1, 8)]:
-        raise ValueError("Missing physical work order")
-    receipt = dict(software_gate="H0", open_physical_gates=[o["id"] for o in gates["orders"]],
+    receipt = dict(software_gate="H0", open_physical_gates=open_hardware_orders(gate_path),
                    studio=dict(version=version, commit=head, url=run["html_url"]), core=core,
                    tools=lock["tools"], host=lock["host"], jobs=results,
                    core_qualification=core_run["html_url"], offline=offline, physical_hil="plans only")
