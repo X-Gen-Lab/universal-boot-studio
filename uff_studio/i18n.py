@@ -1,6 +1,7 @@
 """Stable machine codes stay in reports. Human-facing strings switch live."""
 
 ROWS = """
+DEPLOYMENT_EVENT_GAP|运行日志存在缺口，无法同步权威快照。|The deployment journal has a gap and the authoritative snapshot could not be synchronized.
 diagnostic_transaction|事务 ID|Transaction ID
 diagnostic_problems_only|仅警告|Warnings only
 diagnostic_warning|警告|Warning

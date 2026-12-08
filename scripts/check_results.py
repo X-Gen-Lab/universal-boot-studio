@@ -22,6 +22,8 @@ required.update({
     "test_application_context_discards_a_to_b_to_a_callback_and_clears_station",
     "test_independent_queries_and_compute_complete_during_a_deployment_lane",
     "test_background_failure_does_not_leak_after_project_switch",
+    "test_projection_gap_replays_authoritative_snapshot_without_partial_delta",
+    "test_task_table_keeps_persistent_selection_during_updates_and_reordering",
 })
 if sys.platform != "win32":
     required.update({"test_native_production_batch_links_labels_to_verified_targets",

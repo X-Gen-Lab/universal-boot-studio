@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 from uff_host.api import DeviceError, Rejected, Station
 from .application.context import ApplicationController, ProjectInventory
 from .application.navigation import ObjectKind, ObjectRef
+from .application.diagnostics import recent_activity
 from .application.devices import conflicting_targets, inspect_serial, scan, serial_ports
 from .pages.devices import DeviceCenter
 from .pages.diagnostics import DiagnosticsPage
@@ -93,8 +94,7 @@ class Window(QMainWindow):
                 "inventory": len(self.ws.artifacts()),
             }
         )
-        recent = self.ws.rows("select at,kind,data from events order by rowid desc limit 60")
-        self.logs = [(e["at"][11:19], e["kind"], json.loads(e["data"])) for e in reversed(recent)]
+        self.logs = recent_activity(self.ws)
         self.show_logs()
         for name, restore in (("geometry", self.restoreGeometry), ("layout", self.restoreState)):
             data = workspace.setting(name)
@@ -659,9 +659,7 @@ class Window(QMainWindow):
         self.project_changed()
 
     def project_changed(self):
-        recent = self.ws.rows("select at,kind,data from events order by rowid desc limit 60")
-        logs = [(e["at"][11:19], e["kind"], json.loads(e["data"])) for e in reversed(recent)]
-        self.logs, self.detail_value, self.observation = logs, None, None
+        self.logs, self.detail_value, self.observation = [], None, None
         self.selection = None
         self.fleet_bind.setChecked(False)
         self.clear_preflight()
@@ -669,6 +667,13 @@ class Window(QMainWindow):
         self.translate()
         self.apply_inventory(ProjectInventory([], [], [], []))
         self.schedule_refresh()
+        workspace = self.ws
+
+        def restored(logs):
+            self.logs = (logs + self.logs)[-250:]
+            self.show_logs()
+
+        self.launch_read(lambda _: recent_activity(workspace), restored, queueable=True)
 
     def switch_workspace(self):
         if not self.operations.available(Operation.CHANGE_CONTEXT):
