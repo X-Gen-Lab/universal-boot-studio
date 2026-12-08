@@ -25,6 +25,13 @@ jobs:
         run: python scripts/sdk.py
       - run: python -m pip install ./build/wheels/*.whl . pytest
         shell: bash
+      - name: Select OpenSSL 3 on macOS
+        if: runner.os == 'macOS'
+        run: |
+          brew list --versions openssl@3 || brew install openssl@3
+          openssl_bin="$(brew --prefix openssl@3)/bin"
+          "$openssl_bin/openssl" version | grep '^OpenSSL 3\.'
+          echo "$openssl_bin" >> "$GITHUB_PATH"
       - run: openssl version
       - name: Read revision lock
         id: lock
