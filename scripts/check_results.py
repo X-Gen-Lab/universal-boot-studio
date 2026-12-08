@@ -21,6 +21,8 @@ required.update({
     "test_candidate_release_binds_offline_assets_to_source_and_sdk_lock",
     "test_builder_pins_template_and_topology_routes_to_registered_target",
     "test_project_profiles_are_versioned_isolated_and_trace_exact_build",
+    "test_product_release_preserves_constraints_and_expires_device_comparison",
+    "test_site_authority_disables_legacy_write_controls",
     "test_application_context_discards_a_to_b_to_a_callback_and_clears_station",
     "test_independent_queries_and_compute_complete_during_a_deployment_lane",
     "test_background_failure_does_not_leak_after_project_switch",
