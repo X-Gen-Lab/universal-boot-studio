@@ -74,3 +74,42 @@ Import the board, product, station and instance examples in order. Select a boar
 | Physical H1–H7 | Work orders are open. Every qualification must bind the board revision, scope, route, controller and all software revisions. No reference board or production station has been commissioned in this iteration. |
 
 See `qualification.json` in the release for the exact tested commits and individual JUnit receipts. The HIL archive includes both reference-board plans and the seven open site qualification orders. The offline bundles target CPython 3.11 on their declared platforms.
+
+## 接口与状态 / Public boundaries and state
+
+| Consumer | Public entry point | Durable authority |
+| --- | --- | --- |
+| Studio deployment and Host CLI | `uff_host.deployment.service.DeploymentAPI.create_plan(policy, selection, **permissions)` compiles from live observations. `inspect_run`, `snapshot` and `journal` scope observations to the project and station. | Host pins the digest, target references, resource graph, permissions and policy. |
+| Command session | `api.coordinator(plan)` yields `RunCommands` on its owning thread. Submit with approval and request key, start or attach to the existing run, then poll. Pause, resume, cancel and renew follow Host state checks. | StationStore stores runs, attempts, transaction ownership and evidence. A retry keeps the original device transaction. |
+| Legacy recovery | `uff_host.jobs.DeploymentService.run(..., resume=original_job)` | The project's RuntimeStore keeps the historical intent. Station registration fences conflicting projects. |
+| Firmware build | `uff_tools.api.build_traced_image` operates on a private input snapshot and produces a receipt for the signed output. | Tools owns the image format, authorization and signing rules. The Studio project records the receipt and board profile revision. |
+| Device observation | `uff_service_dispatch_with_uid` accepts an optional board UID provider. Host's `Client.device_uid()` returns bounded opaque bytes as hex or an unsupported result. | The device owns status, UID, capability flags, committed offset, image and APP confirmation. |
+
+```text
+Studio pages, project catalog and runtime/dispatch
+  ├── Tools API → signed image or release → project artifact catalog
+  └── Host DeploymentAPI → scheduler → resource arbiter and station journal
+                                └── DeviceTransactionEngine → session → Core
+```
+
+The independent execution path is admission → prepare → activate → reset/reconcile → confirmed readback. In a protected group all admissions and all prepared candidates form barriers. Each activation follows the signed UFR order. Final cohort observation and controller evidence precede release. A failed group can remain held.
+
+| Layer | Typical states | What advances it |
+| --- | --- | --- |
+| Run | created → running → completed; pausing, paused, blocked or failed-held | Durable coordinator transitions and verified group outcome |
+| Task/attempt | pending → ready → running → succeeded; resource wait, device wait, blocked, recovery | Dependency evidence, lease, independent observations and bounded retries |
+| Device transaction | download → READY → install → trial → confirmed or recovery | Device response and durable status; Host records intent before issuing a mutation |
+| Engineering evidence | expected profile → observed identity → verified artifact → confirmed installed state | A profile or an endpoint address alone cannot prove physical identity |
+
+### 实施范围 / Milestone ledger
+
+| Milestone | Delivered in software | Outstanding acceptance |
+| --- | --- | --- |
+| M0 | Integrated the 0.4 stack, replayed the six-platform baseline, recorded ADRs and qualification gates | Per-candidate pins appear in the SDK lock |
+| M1 | Shared admission and reconciliation, common staged execution for managed independent and protected plans, request-key submission | Legacy active Abort remains on its original transaction path |
+| M2 | Optional bounded UID, four reported strategy contracts, descriptor-bound serial PTY, reconnect fencing | H1 and H2 need a commissioned physical board and fault fixture |
+| M3 | Versioned board, product, station and instance configurations, pinned related revisions, input/parameters/signer/output receipts | External artifacts may have unknown build provenance |
+| M4 | Project center, expected topology, observed partition viewer, profile-driven build, digest-aware release matrix | Physical observations require a connected device |
+| M5 | Single, batch, fleet and recover workflows, scoped commands, active runs and task/attempt trace | Automatic cutover of ambiguous historical jobs stays blocked |
+| M6 | Exclusive CAN resource model, shared power domains, site-provider interface, independent observation checks and two-PTY fleet test | H3–H7 require the corresponding hardware, independent feedback and station evidence |
+| M7 | Source-rebuilt SDKs, three offline bundles, JUnit archive and work orders | A signed native installer and production qualification are outside this software RC |
