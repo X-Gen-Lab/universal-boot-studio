@@ -19,6 +19,7 @@ required.update({
     "test_production_recipe_checks_fixture_and_unique_scans",
     "test_deployment_review_requires_final_approval_and_operator",
     "test_candidate_release_binds_offline_assets_to_source_and_sdk_lock",
+    "test_application_context_discards_a_to_b_to_a_callback_and_clears_station",
 })
 if sys.platform != "win32":
     required.update({"test_native_production_batch_links_labels_to_verified_targets",
