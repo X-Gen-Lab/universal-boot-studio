@@ -28,7 +28,8 @@ required.update({
     "test_task_table_keeps_persistent_selection_during_updates_and_reordering",
 })
 if sys.platform != "win32":
-    required.update({"test_deployment_center_native_unified_single_creates_one_managed_run",
+    required.update({"test_managed_pty_run_reopens_original_uid_and_verified_image",
+                     "test_deployment_center_native_unified_single_creates_one_managed_run",
                      "test_native_production_batch_links_labels_to_verified_targets",
                      "test_deployment_center_native_runs_reopens_and_exports",
                      "test_deployment_center_native_pauses_and_resumes_same_run"})
