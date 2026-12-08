@@ -190,7 +190,7 @@ def test_candidate_release_binds_offline_assets_to_source_and_sdk_lock(tmp_path)
     folder = tmp_path / "offline"
     dist = tmp_path / "dist"
     dist.mkdir()
-    for runner, platform in (("ubuntu-24.04", "linux"), ("macos-latest", "darwin"), ("windows-latest", "win32")):
+    for runner, platform in (("ubuntu-24.04", "linux"), ("macos-15", "darwin"), ("windows-latest", "win32")):
         archive = folder / f"offline-{runner}-py3.11" / f"uff-studio-{platform}.zip"
         archive.parent.mkdir(parents=True)
         with ZipFile(archive, "w") as bundle:
