@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 )
 
 from uff_host.api import DeviceError, Rejected, Station
+from .application.context import ApplicationController
 from .application.devices import conflicting_targets, inspect_serial, scan, serial_ports
 from .pages.devices import DeviceCenter
 from .pages.diagnostics import DiagnosticsPage
@@ -43,8 +44,6 @@ from .projects import Projects
 from .release_editor import ReleaseEditor
 from .pages.deployments import DeploymentsPage
 from .pages.deployment_review import DeploymentReview, single_review
-from .runtime.dispatch import DispatchContext
-from .service import Services
 from .shell import build_shell, add_page
 from .style import sheet
 from .widgets import Builder, Table
@@ -56,14 +55,7 @@ class Window(QMainWindow):
 
     def __init__(self, workspace, station=None, lang=None, native=None, *, deployment_binding=None):
         super().__init__()
-        self.projects = Projects(workspace)
-        self.project_id = self.projects.last()
-        self.ws = self.projects.open(self.project_id)
-        self.s = Services(self.ws, station)
-        self.native = native
-        self.deployment_binding = deployment_binding
-        self.deployment_station = station.config_path if station is not None else None
-        self.deployment_workspace = self.ws.root
+        self.application = ApplicationController(workspace, station, native, deployment_binding)
         self.lang = lang or workspace.setting("language", "zh")
         self.dark = workspace.setting("theme", "dark") == "dark"
         self.translations, self.actions = [], []
@@ -107,6 +99,22 @@ class Window(QMainWindow):
             if data:
                 restore(QByteArray.fromBase64(data.encode()))
         self.update_activity()
+
+    @property
+    def projects(self):
+        return self.application.current.projects
+
+    @property
+    def project_id(self):
+        return self.application.current.project_id
+
+    @property
+    def ws(self):
+        return self.application.current.workspace
+
+    @property
+    def s(self):
+        return self.application.current.services
 
     def t(self, key):
         return tr(self.lang, key)
@@ -412,7 +420,7 @@ class Window(QMainWindow):
         return accepted
 
     def launch_read(self, call, callback):
-        if not self.read_tasks.submit(call, callback):
+        if not self.read_tasks.submit(call, self.application.capture(callback)):
             self.statusBar().showMessage(self.t("working"), 3000)
 
     def open_run_diagnostics(self, run_id):
@@ -547,10 +555,7 @@ class Window(QMainWindow):
         release_artifacts = [a for a in arts if a["kind"] == "ufr"]
         if release_artifacts != self.releases.records.rows:
             self.releases.replace(release_artifacts)
-        binding = self.deployment_binding if station and station.config_path == self.deployment_station else None
-        if binding and self.ws.root != self.deployment_workspace:
-            binding = (*binding[:3], None)
-        context = DispatchContext.from_station(self.ws, station, binding)
+        context = self.application.dispatch()
         self.deployments_page.configure(context, release_artifacts)
         self.diagnostics_page.configure(self.ws, context)
         self.production_page.configure(context, station, arts)
@@ -576,33 +581,33 @@ class Window(QMainWindow):
         p, _ = QFileDialog.getOpenFileName(self, self.t("choose_station"), "", "*.json")
         if p:
             try:
-                station = Station(p, self.native)
-                station.interlock = None  # Runtime-loaded data cannot register executables.
-                self.s.station = station
-                self.clear_preflight()
-                self.refresh()
+                self.application.open_station(p)
+                self.station_changed()
             except Exception as exc:
                 self.error(exc)
 
     def choose_native(self):
         p, _ = QFileDialog.getOpenFileName(self, self.t("select_native"))
         if p:
-            self.native = p
-            if self.s.station:
-                self.s.station.native = p
-            self.clear_preflight()
-            self.refresh()
+            self.application.set_native(p)
+            self.station_changed()
+
+    def station_changed(self):
+        self.detail_value = None
+        self.observation = None
+        self.inspector.clear()
+        self.clear_preflight()
+        self.refresh()
 
     def activate_project(self, projects, project_id):
         if self.worker:
             raise Rejected("BUSY")
-        workspace = projects.open(project_id)
-        recent = workspace.rows("select at,kind,data from events order by rowid desc limit 60")
+        self.application.activate(projects, project_id)
+        self.project_changed()
+
+    def project_changed(self):
+        recent = self.ws.rows("select at,kind,data from events order by rowid desc limit 60")
         logs = [(e["at"][11:19], e["kind"], json.loads(e["data"])) for e in reversed(recent)]
-        services = Services(workspace, None)
-        projects.remember(project_id)
-        self.projects, self.project_id = projects, project_id
-        self.ws, self.s = workspace, services
         self.logs, self.detail_value, self.observation = logs, None, None
         self.fleet_bind.setChecked(False)
         self.clear_preflight()
@@ -614,8 +619,8 @@ class Window(QMainWindow):
         path = QFileDialog.getExistingDirectory(self, self.t("select_workspace"))
         if path:
             try:
-                projects = Projects(Workspace(path))
-                self.activate_project(projects, projects.last())
+                self.application.open_workspace(path)
+                self.project_changed()
             except Exception as exc:
                 self.error(exc)
 

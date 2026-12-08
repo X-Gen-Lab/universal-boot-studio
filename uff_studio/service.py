@@ -1,122 +1,25 @@
-"""Operator workflows used by Studio and by headless qualification tests."""
+"""The application service boundary shared by Qt and the headless workbench."""
 
-import json
-from pathlib import Path
-import tempfile
-
-from uff_host.api import Rejected
-from uff_tools.api import (
-    ImageRequest,
-    build_image,
-    build_release,
-    inspect_image,
-    verify_image,
-    verify_release,
-)
+from .infrastructure.host_gateway import HostGateway
+from .infrastructure.tools_gateway import ToolsGateway
 
 
-from uff_host.jobs import DeploymentService
+class Services:
+    def __init__(self, workspace, station=None):
+        self.ws, self.station = workspace, station
+        self.host = HostGateway(workspace, station)
+        self.tools = ToolsGateway(workspace, self.host)
 
-
-class Services(DeploymentService):
-    def build(self, source, key, request: ImageRequest, capacity):
-        if Path(key).resolve().is_relative_to(self.ws.catalog_root):
-            raise Rejected("PRIVATE_LOCATION")
-        with tempfile.TemporaryDirectory(dir=self.ws.meta) as tmp:
-            out = Path(tmp) / (Path(source).stem + ".ufi")
-            build_image(source, out, key, request, capacity=capacity)
-            return self.ws.import_file(out)
-
-    def build_source(self, source, key, request, capacity):
-        with self.ws.source_snapshot(source["digest"], source["kind"]) as path:
-            return self.build(path, key, request, capacity)
-
-    def firmware_details(self, digest, public=None):
-        with self.ws.snapshot(digest) as path:
-            if public:
-                with Path(public).open("rb") as stream:
-                    manifest = verify_image(path, stream.read(66))
-                verification = "signature_valid"
-            else:
-                manifest = inspect_image(path)
-                verification = "format_valid"
-            with path.open("rb") as stream:
-                stream.seek(manifest["envelope_size"])
-                payload = stream.read(256)
-        return {"verification": verification, **manifest,
-                "payload_preview": "\n".join(f"{i:08x}  {payload[i:i + 16].hex(' ')}"
-                                             for i in range(0, len(payload), 16))}
-
-    def import_artifact(self, path):
-        return self.ws.import_file(
-            path, validate_release=lambda p: verify_release(p, self.require_station().policy)
-        )
-
-    def release(self, spec, key_id, key):
-        if Path(key).resolve().is_relative_to(self.ws.catalog_root):
-            raise Rejected("PRIVATE_LOCATION")
-        with tempfile.TemporaryDirectory(dir=self.ws.meta) as tmp:
-            out = Path(tmp) / (Path(spec).stem + ".ufr")
-            build_release(spec, self.require_station().policy, key_id, key, out)
-            return self.import_artifact(out)
-
-    def inspect(self, digest, kind, public=None):
-        with self.ws.snapshot(digest, kind) as path:
-            if kind == "ufr":
-                return verify_release(path, self.require_station().policy)
-            if public:
-                with Path(public).open("rb") as f:
-                    return dict(verification="signature_valid", **verify_image(path, f.read(66)))
-            return dict(verification="format_valid", **inspect_image(path))
-
-    def compose(self, config, key_id, key):
-        from contextlib import ExitStack
-
-        with tempfile.TemporaryDirectory(dir=self.ws.meta) as tmp, ExitStack() as sources:
-            members = []
-            for item in config["components"]:
-                digest = item["digest"]
-                source = sources.enter_context(self.ws.snapshot(digest))
-                members.append(
-                    dict(
-                        name=item["name"],
-                        requires=item["requires"],
-                        encoding=item["encoding"],
-                        image=str(source),
-                    )
-                )
-            source = Path(tmp) / "release.json"
-            source.write_text(json.dumps(dict(config, components=members)), encoding="utf-8")
-            return self.release(source, key_id, key)
-
-    def compare_images(self, left, right):
-        """Compare payload offsets independently of signature bytes and envelope lengths."""
-        with self.ws.snapshot(left) as first, self.ws.snapshot(right) as second:
-            a, b = inspect_image(first), inspect_image(second)
-            differing = abs(a["payload_size"] - b["payload_size"])
-            first_difference = None
-            offset = 0
-            with first.open("rb") as x, second.open("rb") as y:
-                x.seek(a["envelope_size"])
-                y.seek(b["envelope_size"])
-                while True:
-                    chunk_x, chunk_y = x.read(65536), y.read(65536)
-                    shared = min(len(chunk_x), len(chunk_y))
-                    if not shared:
-                        break
-                    if chunk_x[:shared] != chunk_y[:shared]:
-                        for i in range(shared):
-                            if chunk_x[i] != chunk_y[i]:
-                                differing += 1
-                                if first_difference is None:
-                                    first_difference = offset + i
-                    offset += shared
-            if first_difference is None and a["payload_size"] != b["payload_size"]:
-                first_difference = min(a["payload_size"], b["payload_size"])
-            return {
-                "left_image": {"digest": left, **a},
-                "right_image": {"digest": right, **b},
-                "changed_fields": [key for key in a if a[key] != b[key]],
-                "different_payload_bytes": differing,
-                "first_payload_difference": first_difference,
-            }
+        # Keep the original headless entry points bound to this context.
+        self.require_station = self.host.require_station
+        self.preview = self.host.preview
+        self.run = self.host.run
+        self.fleet = self.host.fleet
+        self.build = self.tools.build
+        self.build_source = self.tools.build_source
+        self.import_artifact = self.tools.import_artifact
+        self.inspect = self.tools.inspect
+        self.firmware_details = self.tools.firmware_details
+        self.release = self.tools.release
+        self.compose = self.tools.compose
+        self.compare_images = self.tools.compare_images

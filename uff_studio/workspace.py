@@ -10,9 +10,17 @@ from uff_host.api import Rejected
 from uff_host.runtime import RuntimeStore, stamp
 
 
-class Workspace(RuntimeStore):
+class Workspace:
     def __init__(self, root, *, catalog_root=None):
-        super().__init__(root)
+        self.runtime = RuntimeStore(root)
+        self.root, self.meta, self.store = self.runtime.root, self.runtime.meta, self.runtime.store
+        self.db = self.runtime.db
+        self.connection, self.rows = self.runtime.connection, self.runtime.rows
+        self.artifacts, self.jobs = self.runtime.artifacts, self.runtime.jobs
+        self.job, self.report = self.runtime.job, self.runtime.report
+        self.path, self.snapshot, self.import_file = self.runtime.path, self.runtime.snapshot, self.runtime.import_file
+        self.create_job, self.events, self.record = self.runtime.create_job, self.runtime.events, self.runtime.record
+        self.read_events = self.runtime.read_events
         self.catalog_root = catalog_root or self.root
         self.raw = self.root / "artifacts" / "sources"
         self.raw.mkdir(exist_ok=True)

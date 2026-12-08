@@ -194,3 +194,25 @@ def test_candidate_release_binds_offline_assets_to_source_and_sdk_lock(tmp_path)
     assets = collect_offline(folder, dist, lock, "a" * 40)
     assert {item["runtime"]["platform"] for item in assets} == {"linux", "darwin", "win32"}
     assert len(list(dist.glob("*.zip"))) == 3
+
+
+def test_application_context_discards_a_to_b_to_a_callback_and_clears_station(bench):
+    from uff_studio.application.context import ApplicationController
+    from uff_studio.projects import Projects
+
+    _, service = bench
+    controller = ApplicationController(service.ws, service.station, service.station.native)
+    original = controller.current
+    delivered = []
+    delayed = controller.capture(delivered.append)
+    delayed("first")
+    projects = original.projects
+    other = projects.create("Other")
+    controller.activate(projects, other)
+    controller.activate(projects, Projects.DEFAULT)
+    delayed("stale")
+    assert delivered == ["first"]
+    assert controller.current.generation == original.generation + 2
+    assert controller.current.station is None
+    assert original.station is service.station
+    assert controller.current.workspace.root == original.workspace.root
