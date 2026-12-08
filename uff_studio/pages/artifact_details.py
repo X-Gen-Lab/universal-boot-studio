@@ -25,6 +25,8 @@ class ArtifactDetails(QTabWidget):
         tabs = [(self.summary, "artifact_overview"),
                 (self.secondary, "signed_dependencies" if release else "payload_preview")]
         if release:
+            self.matrix = Table(["target", "running_version", "version", "security_counter", "state"], text)
+            tabs.append((self.matrix, "release_matrix"))
             self.graph = PlanGraph(text)
             scroll = QScrollArea()
             scroll.setWidgetResizable(True)
@@ -35,11 +37,20 @@ class ArtifactDetails(QTabWidget):
             index = self.addTab(widget, "")
             bind(lambda label, i=index: self.setTabText(i, label), key)
 
-    def show_data(self, row, data):
+    def show_data(self, row, data, *, observations=None):
         if self.release:
             manifest = data["manifest"]
             components = {item["name"]: item for item in manifest["components"]}
             ordered = [components[name] for name in data["order"]]
+            matrix = []
+            for member in ordered:
+                observed = (observations or {}).get(member["name"])
+                live = (observed.data.get("running_image") if observed and observed.state() == "device_online" else None)
+                match = live and all(live.get(k) == member[k] for k in ("version", "manifest_digest", "security_counter"))
+                matrix.append(dict(target=member["name"], running_version=live["version"] if live else "—",
+                                   version=member["version"], security_counter=member["security_counter"],
+                                   state=("device_unknown" if not live else "image_matches" if match else "image_differs")))
+            self.matrix.replace(matrix)
             self.secondary.replace([dict(c, digest=c["sha256"],
                                          requires=json.dumps(c["requires"], ensure_ascii=False))
                                     for c in ordered])
@@ -59,6 +70,7 @@ class ArtifactDetails(QTabWidget):
         self.summary.replace([])
         self.manifest.clear()
         if self.release:
+            self.matrix.replace([])
             self.secondary.replace([])
             self.graph.clear()
         else:

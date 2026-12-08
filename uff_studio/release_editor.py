@@ -22,7 +22,7 @@ from .widgets import picker
 
 
 class ReleaseEditor(QDialog):
-    def __init__(self, text, images, targets, parent=None):
+    def __init__(self, text, images, targets, parent=None, *, products=()):
         super().__init__(parent)
         self.setWindowTitle(text("compose"))
         self.resize(720, 440)
@@ -66,6 +66,29 @@ class ReleaseEditor(QDialog):
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
         self.add_row()
+        if products:
+            choice = QComboBox()
+            choice.addItem(text("manual_parameters"), None)
+            for profile in products:
+                choice.addItem(f"{profile['id']} · r{profile.get('revision', 1)}", profile)
+            form.insertRow(0, text("product_profile"), choice)
+            choice.activated.connect(lambda _: self.apply_product(choice.currentData()))
+
+    def apply_product(self, profile):
+        if not profile:
+            return
+        members = profile["components"]
+        if any(member["id"] not in self.targets for member in members):
+            QMessageBox.warning(self, self.t("product_profile"), self.t("PROFILE_REFERENCE"))
+            return
+        self.members.setRowCount(0)
+        self.fleet.setText(profile["id"])
+        for index, member in enumerate(members):
+            self.add_row()
+            self.members.cellWidget(index, 0).setCurrentText(member["id"])
+            requirements = {edge["requires"]: edge["minimum_version"] for edge in profile.get("dependencies", [])
+                            if edge["from"] == member["id"] and "minimum_version" in edge}
+            self.members.item(index, 2).setText(json.dumps(requirements))
 
     def open_draft(self):
         path, _ = QFileDialog.getOpenFileName(self, self.t("open_draft"), "", "*.json")

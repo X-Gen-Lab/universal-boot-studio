@@ -57,3 +57,33 @@ def test_project_profiles_are_versioned_isolated_and_trace_exact_build(tmp_path)
         db.execute("PRAGMA user_version=9")
     with pytest.raises(ValueError, match="PROFILE_SCHEMA"):
         catalog.save(board)
+
+
+def test_builder_pins_template_and_topology_routes_to_registered_target(tmp_path):
+    from PySide6.QtWidgets import QApplication
+    from uff_studio.widgets import Builder
+    from uff_studio.pages.devices import DeviceCenter
+    from uff_studio.i18n import tr
+    from PySide6.QtWidgets import QPushButton
+    from types import SimpleNamespace
+    from uff_host.api import Endpoint
+
+    app = QApplication.instance() or QApplication([])
+    text = lambda key: tr("en", key)
+    catalog = Workspace(tmp_path).engineering
+    board = sample("board")
+    fingerprint = catalog.save(board)
+    catalog.save(sample("product"))
+    builder = Builder(text, profiles=[(catalog.profiles("board")[0], board)])
+    builder.board.setCurrentIndex(1)
+    assert builder.board.currentData() == fingerprint and builder.fields["vendor"].isReadOnly()
+    assert builder.values()[2].hw_min == 1
+    center = DeviceCenter(text, lambda fn, key: fn(text(key)), lambda *a: QPushButton(),
+                          lambda: None, lambda: None, lambda: None, lambda value: None)
+    center.configure(SimpleNamespace(native=None, endpoints={"power": Endpoint("serial", "fixture", {})}))
+    center.set_topology(catalog.profiles(), catalog)
+    center.topology.selectRow(0)
+    center.topology.activated.emit(center.topology.currentIndex())
+    assert center.current()["target"] == "power"
+    center.close()
+    builder.close()

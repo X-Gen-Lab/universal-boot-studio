@@ -46,9 +46,13 @@ def inspect_target(station, target):
     try:
         with station.session(target) as client:
             observed = query(client)
+            observed["device_uid"] = client.device_uid()
             verified = expected is not None and all(
                 observed["identity"][key] == expected[key] for key in IDENTITY_FIELDS
             )
+            bound = station.endpoints[target].options.get("expected_uid")
+            if bound is not None:
+                verified = verified and bound == observed["device_uid"]
             state = observed["status"]
             running = client.query_image() if state.get("confirmed_manifest_digest") else None
             slots = []
