@@ -81,12 +81,15 @@ class ReleaseEditor(QDialog):
         if any(member["id"] not in self.targets for member in members):
             QMessageBox.warning(self, self.t("product_profile"), self.t("PROFILE_REFERENCE"))
             return
+        if any("minimum_version" not in edge for edge in profile.get("dependencies", [])):
+            QMessageBox.warning(self, self.t("product_profile"), self.t("profile_release_minimum"))
+            return
         self.members.setRowCount(0)
         self.fleet.setText(profile["id"])
         for index, member in enumerate(members):
             self.add_row()
             self.members.cellWidget(index, 0).setCurrentText(member["id"])
-            requirements = {edge["requires"]: edge["minimum_version"] for edge in profile.get("dependencies", [])
+            requirements = {edge["requires"]: ">=" + edge["minimum_version"] for edge in profile.get("dependencies", [])
                             if edge["from"] == member["id"] and "minimum_version" in edge}
             self.members.item(index, 2).setText(json.dumps(requirements))
 

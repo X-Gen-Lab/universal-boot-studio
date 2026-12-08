@@ -9,6 +9,7 @@ profile_export|导出模板|Export profile
 profile_copy|复制模板|Copy profile
 profile_diff|比较上一修订|Compare previous revision
 board_profile|板卡模板|Board profile
+profile_release_minimum|请为每个软件依赖指定最低版本，再创建签名发布。|Set a minimum version for every software dependency before composing a signed release.
 product_profile|产品模板|Product profile
 manual_parameters|手动参数|Manual parameters
 expected_topology|工程预期拓扑|Expected topology
