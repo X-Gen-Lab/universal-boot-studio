@@ -81,3 +81,20 @@ class ApplicationController:
         if binding and context.workspace.root != self._binding_workspace:
             binding = (*binding[:3], None)
         return DispatchContext.from_station(context.workspace, station, binding)
+
+
+@dataclass(slots=True)
+class ProjectInventory:
+    artifacts: list
+    sources: list
+    jobs: list
+    pending: list
+
+    @classmethod
+    def read(cls, workspace):
+        import json
+
+        records = [dict(row, job=row["id"], target=json.loads(row["plan"])["target"]) for row in workspace.jobs()]
+        closed = {"success", "failed", "aborted", "rolled_back", "recovery"}
+        return cls(workspace.artifacts(), workspace.sources(), records,
+                   [row for row in records if row["state"] not in closed])

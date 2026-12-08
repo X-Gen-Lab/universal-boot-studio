@@ -13,6 +13,7 @@ class Request:
     call: Callable
     completed: Callable
     can_pause: bool
+    current: Callable[[], bool]
 
 
 class Worker(QThread):
@@ -46,11 +47,11 @@ class TaskController(QObject):
         self.waiting = deque()
         self.pause = Event()
 
-    def submit(self, call, completed, *, queueable=False, can_pause=False):
+    def submit(self, call, completed, *, queueable=False, can_pause=False, current=lambda: True):
         """Only work independent of device state may wait behind another operation."""
-        if self.active is not None and not queueable:
+        if (self.active is not None and not queueable) or len(self.waiting) >= 32:
             return False
-        self.waiting.append(Request(call, completed, can_pause))
+        self.waiting.append(Request(call, completed, can_pause, current))
         if self.active is None:
             self._start_next()
         else:
@@ -58,18 +59,36 @@ class TaskController(QObject):
         return True
 
     def _start_next(self):
+        while self.waiting and not self.waiting[0].current():
+            self.waiting.popleft()
+        if not self.waiting:
+            self.state_changed.emit()
+            self.idle.emit()
+            return
         self.pause.clear()
         worker = Worker(self.waiting.popleft(), self)
         self.active = worker
-        worker.event.connect(self.event)
-        worker.failed.connect(self.failed)
+        worker.event.connect(self._event)
+        worker.failed.connect(self._fail)
         worker.result.connect(self._deliver)
         worker.finished.connect(self._finished)
         self.state_changed.emit()
         worker.start()
 
+    @Slot(str, object)
+    def _event(self, kind, data):
+        if self.active.request.current():
+            self.event.emit(kind, data)
+
+    @Slot(object)
+    def _fail(self, error):
+        if self.active.request.current():
+            self.failed.emit(error)
+
     @Slot(object)
     def _deliver(self, value):
+        if not self.active.request.current():
+            return
         try:
             self.active.request.completed(value)
         except Exception as exc:
