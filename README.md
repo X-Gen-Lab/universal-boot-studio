@@ -1,8 +1,8 @@
 # Universal Boot Studio
 
-中英文嵌入式固件工作台，覆盖设备观测、固件和整机发布制品、部署、诊断与历史。当前开发线为 **0.4**，上一版软件候选为 [v0.3.0-rc.1](https://github.com/X-Gen-Lab/universal-boot-studio/releases/tag/v0.3.0-rc.1)。本检出所用版本、四仓提交及 SDK 摘要以 [pyproject.toml](pyproject.toml) 和 [sdk-lock.json](sdk-lock.json) 为准。
+**0.5.0 RC1 · 统一部署与工程工作台**。可以从板卡模板构建签名固件，查看构建来源与发布版本矩阵，通过同一个入口提交单设备、独立批次及受保护整机计划，并从原事务恢复。设备写入和最终镜像核验由 Host 执行。 [操作手册与资格矩阵](docs/engineering-0.5.md) · [SDK 锁](sdk-lock.json)
 
-A bilingual embedded firmware workbench for device observation, signed firmware and releases, deployment, diagnostics and history. The development line is **0.4**. The [v0.3.0-rc.1 release](https://github.com/X-Gen-Lab/universal-boot-studio/releases/tag/v0.3.0-rc.1) provides an installable software candidate. See the [project metadata](pyproject.toml) and [SDK lock](sdk-lock.json) for the exact revisions in this checkout.
+**Unified Deployment & Engineering Workbench.** Build from versioned board profiles, inspect provenance, compose signed releases, submit Host-managed plans and reopen their original transactions. [Release assets](https://github.com/X-Gen-Lab/universal-boot-studio/releases/tag/v0.5.0-rc.1) · [Operator guide](docs/engineering-0.5.md)
 
 ## 安装 / Install
 
@@ -52,12 +52,13 @@ QT_QPA_PLATFORM=offscreen python -m pytest -q --junitxml=qualification.xml tests
 python scripts/check_results.py qualification.xml
 ```
 
-CI 在 Linux、macOS 和 Windows 上验证 Python 3.11、3.13。Linux/macOS 另执行 C Native 与 PTY 集成测试。Windows 覆盖桌面、SDK、持久化及 TCP 回环。带物理端点的传统单设备工位可参照示例。新调度中心的设备写入目前使用文件型 Native 工位。实际设备身份、物理供电及独立安全互锁资格待现场验收。
+CI 在 Linux、macOS 和 Windows 上验证 Python 3.11、3.13。Linux/macOS 另执行 C Native 与 PTY 集成测试。Windows 覆盖桌面、SDK、持久化及 TCP 回环。带物理端点的传统单设备工位可参照示例。新调度中心支持文件型 Native，以及 POSIX 下核验 UID 的软件 PTY 独立计划。实际设备身份、物理供电及独立安全互锁资格待现场验收。
 
-CI tests Python 3.11 and 3.13 on Linux, macOS and Windows. The POSIX matrix also covers C Native and PTY integration. Windows covers desktop behavior, SDKs, journals and TCP loopback. See the serial example for the legacy single-device path. Managed writes use file-backed Native stations. Physical identity, power and interlock qualification remain open. [串口示例 / Serial example](examples/serial/)
+CI tests Python 3.11 and 3.13 on Linux, macOS and Windows. The POSIX matrix also covers C Native and PTY integration. Windows covers desktop behavior, SDKs, journals and TCP loopback. See the serial example for the legacy single-device path. Managed runs use file-backed Native devices or an explicitly identified software PTY for independent plans. Physical identity, power and interlock qualification remain open. [串口示例 / Serial example](examples/serial/)
 
 ## 文档 / Documentation
 
+- [0.5 工程对象、部署、恢复和硬件工单 / Project, deployment, recovery and qualification](docs/engineering-0.5.md)
 - [0.4 架构决策、版本说明与功能矩阵 / Architecture, changes and qualification](docs/studio-0.4.md)
 - [真实工位迁移与资格计划 / Physical deployment migration and qualification](docs/physical-deployment.md)
 - [量产模板与 0.3 验收记录 / Fixture recipes and 0.3 qualification](docs/lifecycle-workbench.md)

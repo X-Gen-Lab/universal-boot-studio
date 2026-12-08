@@ -40,3 +40,37 @@ For each work order retain product instance, board and hardware revision, artifa
 | Interrupted old job | Read original intent and target, refuse an implicit new transaction |
 | Loss of group hold or member failure | Block dependent operations and retain whole-system hold |
 | Host or GUI process exits | Restore from the station journal, verify APP and installed image before success |
+
+
+## 操作手册 / Operator guide
+
+1. 在工程中心依次导入 `examples/engineering` 的 board、product、station、instance。导出的模板保留关联修订摘要。复制模板时使用新的 ID，更新已有模板时增加 revision。
+2. 在固件页选中源文件，选择板卡模板并指定版本、计数器和本地密钥。固件详情记录原始文件、构建参数、板卡模板、签名标识及 UFI 的摘要。外部导入的 UFI 可能没有构建记录。
+3. 在发布编辑器选择产品和各组件制品。每条软件依赖应有明确的最低版本。Tools 验证签名约束。发布矩阵显示设备最后一次观测和目标制品，观测过期时重新查询。
+4. 在部署页选择“创建部署”，选择单设备、独立批次或整机。完成实时预检，核对计划摘要后审批。Direct 需要明确维护授权。单设备和批次可使用独立 POSIX PTY 工位。桌面整机执行使用 Native 工位。
+5. 在恢复中心打开原 Run，查看 Task、Attempt、事务、已提交偏移和保持状态。按 Host 允许的操作协调。等待 APP 确认时保留设备所有权。最终结果需要 APP 确认和镜像回读。历史报告包含当前工程已知的构建证据。
+
+Import the board, product, station and instance examples in order. Select a board revision when building firmware. Inspect the receipt, compose a signed UFR, then choose **Create deployment**. Preflight binds the selected targets, artifacts, station revision and permissions to the digest shown for approval. Use Recovery to reopen the original run. The signed publication order and final readback govern fleet release.
+
+### Storage and legacy recovery
+
+| Owner | Record and migration |
+| --- | --- |
+| Studio project | Content-addressed sources and artifacts keep their existing paths. The versioned engineering catalog lives beside project metadata. Unknown schemas reject writes. Existing signed bytes and transaction IDs survive the upgrade. |
+| Host RuntimeStore | Historical jobs stay in their original project. Inspect existing history before station adoption. A registered unfinished job fences new ownership. A physical resume requires UID evidence from the original job. |
+| Host StationStore | One station database coordinates managed runs, ownership, holds, attempts and observations across projects. A managed station rejects legacy writes. A qualified site integration must use the provider's canonical database. |
+| Core | Device status, committed offset, confirmation and installed image are read from the device. A reported UID distinguishes devices and has no credential or attestation semantics. |
+
+旧工位启用统一调度前，备份工程与工位数据，逐个检查曾使用此工位的工程。对仍有活动 Job 的工程，先在原工程按原事务对账。无法核实 UID 的旧物理事务继续阻塞。旧入口保留显式 Abort 与历史恢复。新的托管路径没有等价的活动事务 Abort 时，禁止自动切换旧 Job。
+
+### Support and qualification
+
+| Combination | Scope in this candidate |
+| --- | --- |
+| POSIX Native | Single, independent batch and Protected Fleet. Four strategies have independent integration coverage. Protected Fleet excludes destructive Direct. |
+| POSIX serial PTY | Single and independent managed transactions with repeated UID checks on the open descriptor. Host integration also tests a two-member protected group with a simulated site controller. |
+| Windows | Qt, project profiles, artifact signing, release composition, persisted jobs and TCP loopback. The bundled desktop does not offer POSIX fixtures on Windows. |
+| Serial/CAN site SDK | A commissioned provider supplies qualification binding, resource mapping, fresh voltage and inhibit feedback. Shared CAN is exclusive. Operations that may cut power are blocked. This release ships no commissioned site controller. |
+| Physical H1–H7 | Work orders are open. Every qualification must bind the board revision, scope, route, controller and all software revisions. No reference board or production station has been commissioned in this iteration. |
+
+See `qualification.json` in the release for the exact tested commits and individual JUnit receipts. The HIL archive includes both reference-board plans and the seven open site qualification orders. The offline bundles target CPython 3.11 on their declared platforms.

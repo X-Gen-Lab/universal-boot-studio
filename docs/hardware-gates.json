@@ -1,0 +1,56 @@
+{
+  "schema": 1,
+  "scope": [
+    "board_revision",
+    "station_configuration",
+    "transport",
+    "firmware_digest",
+    "sdk_lock",
+    "operator",
+    "raw_evidence"
+  ],
+  "orders": [
+    {
+      "id": "H1",
+      "title": "Single-board serial",
+      "evidence": "Confirm external label, device UID, board revision, USB route and installed image.",
+      "status": "open"
+    },
+    {
+      "id": "H2",
+      "title": "Fault recovery",
+      "evidence": "Capture serial link loss and authorized power interruption, durable offset, reset attempts and original transaction.",
+      "status": "open"
+    },
+    {
+      "id": "H3",
+      "title": "Independent links",
+      "evidence": "Record two physical devices, independent links, resource ownership and overlapping prepare intervals.",
+      "status": "open"
+    },
+    {
+      "id": "H4",
+      "title": "Shared CAN",
+      "evidence": "Record address map, exclusive ownership, bus-off recovery and maximum observed latency.",
+      "status": "open"
+    },
+    {
+      "id": "H5",
+      "title": "Robot power domains",
+      "evidence": "Record downstream voltage and current before, during and after each permitted Power/Chassis operation.",
+      "status": "open"
+    },
+    {
+      "id": "H6",
+      "title": "Independent safety",
+      "evidence": "Capture independent inhibit feedback at loss of host or controller communication and before authorized release.",
+      "status": "open"
+    },
+    {
+      "id": "H7",
+      "title": "Production fixture",
+      "evidence": "Bind serial numbers, recipe, slots, functional test, run reports and sustained station operation.",
+      "status": "open"
+    }
+  ]
+}

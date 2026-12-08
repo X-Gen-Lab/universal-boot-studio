@@ -110,7 +110,12 @@ def main():
     core_run = next(r for r in core_runs["workflow_runs"] if r["head_sha"] == core["commit"])
     dist = Path("dist")
     offline = collect_offline(Path("offline"), dist, lock, head)
-    receipt = dict(studio=dict(version=version, commit=head, url=run["html_url"]), core=core,
+    gate_path = source / "docs/hardware-gates.json"
+    gates = json.loads(gate_path.read_text(encoding="utf-8"))
+    if [order["id"] for order in gates["orders"] if order["status"] == "open"] != [f"H{i}" for i in range(1, 8)]:
+        raise ValueError("Missing physical work order")
+    receipt = dict(software_gate="H0", open_physical_gates=[o["id"] for o in gates["orders"]],
+                   studio=dict(version=version, commit=head, url=run["html_url"]), core=core,
                    tools=lock["tools"], host=lock["host"], jobs=results,
                    core_qualification=core_run["html_url"], offline=offline, physical_hil="plans only")
     (dist / "qualification.json").write_text(json.dumps(receipt, indent=2) + "\n")
@@ -118,6 +123,7 @@ def main():
         for path in sorted(Path("junit").glob("*/qualification.xml")):
             archive.write(path, path.relative_to("junit"))
     with ZipFile(dist / "hil-work-orders.zip", "w", ZIP_DEFLATED) as archive:
+        archive.write(gate_path, "engineering-gates.json")
         for name in ("nucleo-f103rb", "stm32f407g-disc1"):
             path = Path("core/boards") / name / "board.toml"
             plan = subprocess.check_output(["python", "core/tools/hil/qualify.py", "plan", "--board", path])
