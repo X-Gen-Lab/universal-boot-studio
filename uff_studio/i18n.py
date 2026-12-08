@@ -1,6 +1,14 @@
 """Stable machine codes stay in reports. Human-facing strings switch live."""
 
 ROWS = """
+recovery_center|恢复中心|Recovery center
+create_deployment|创建部署|Create deployment
+single_device|单设备|Single device
+independent_batch|独立批次|Independent batch
+protected_fleet|受保护整机|Protected fleet
+recover_run|恢复已有运行|Recover existing run
+deploy_mode|部署模式|Deployment mode
+station_qualification_required|需要登记可用工位及对应传输资格|Requires a registered station and qualified transport
 revision|修订|Revision
 id|标识|Identifier
 profile_id|配置模板|Profile

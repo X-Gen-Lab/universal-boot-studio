@@ -16,6 +16,7 @@ def run_report(context, run_id):
     return {
         "run_id": current.run_id, "state": current.state, "hold": current.fleet,
         "plan_digest": current.plan.digest, "plan": json.loads(current.plan.canonical_bytes()),
+        "build_records": {job.id: context.workspace.engineering.builds(job.artifact_digest) for job in plan.jobs},
         "tasks": current.states, "latest_attempts": current.last_attempt,
         "events": [{"sequence": event.sequence, "task": event.task_id, "job": event.job_id,
                     "attempt": event.attempt_id, "kind": event.kind, "recorded_ms": event.recorded_ms,

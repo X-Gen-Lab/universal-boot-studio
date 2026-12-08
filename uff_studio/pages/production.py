@@ -111,7 +111,7 @@ class ProductionPage(QWidget):
                 self.plan = plan
                 self.update_controls()
 
-        self.launch(lambda _: context.executor("independent").plan(images), ready)
+        self.launch(lambda _: context.api().create_plan("independent", images), ready)
 
     def start_batch(self):
         plan = self.plan

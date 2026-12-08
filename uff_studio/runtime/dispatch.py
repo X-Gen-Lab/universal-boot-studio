@@ -8,7 +8,8 @@ from queue import Empty, Queue
 from time import monotonic
 from uuid import uuid4
 
-from uff_host.deployment.executor import NativeDeviceExecutor
+from uff_host.deployment.executor import NativeDeviceExecutor, SerialDeviceExecutor
+from uff_host.deployment.service import DeploymentAPI
 from uff_host.deployment.fleet import NativeFleetExecutor
 from uff_host.deployment.interlock import NativeInterlock
 from uff_host.deployment.models import Approval, RunState, TaskState
@@ -27,33 +28,45 @@ CHANGING = UNSTARTED | {TaskState.RUNNING, TaskState.WAITING_DEVICE}
 class DispatchContext:
     workspace: object
     station_file: Path
-    native: Path
+    native: Path | None
     station_id: str
     database: Path
     interlock: Path
     project_id: str
     revision: int
+    transport: str = "native"
 
     @classmethod
     def from_station(cls, workspace, station, binding=None):
-        if (sys.platform == "win32" or station is None or not station.native or not station.endpoints
-                or any(ep.kind != "native" for ep in station.endpoints.values())):
+        if sys.platform == "win32" or station is None or not station.endpoints:
+            return None
+        kinds = {ep.kind for ep in station.endpoints.values()}
+        if kinds == {"native"} and station.native:
+            transport = "native"
+        elif kinds == {"serial"} and all(ep.options.get("qualification") == "pty"
+                                         for ep in station.endpoints.values()):
+            transport = "serial"
+        else:
             return None
         base = str(station.journal.resolve())
         database, interlock, revision, project_id = binding or (None, None, 1, None)
         project = project_id or sha256(str(workspace.root.resolve()).encode("utf-8")).hexdigest()
-        return cls(workspace, station.config_path, Path(station.native), station.instance,
+        return cls(workspace, station.config_path, Path(station.native) if station.native else None, station.instance,
                    Path(database or base + ".sqlite3").resolve(),
-                   Path(interlock or base + ".native-hold.json").resolve(), project, revision)
+                   Path(interlock or base + ".native-hold.json").resolve(), project, revision, transport)
 
     def executor(self, policy="protected_fleet"):
         if policy == "independent":
-            return NativeDeviceExecutor(self.project_id, self.workspace, self.station_file,
+            provider = NativeDeviceExecutor if self.transport == "native" else SerialDeviceExecutor
+            return provider(self.project_id, self.workspace, self.station_file,
                                         self.native, revision=self.revision)
-        if policy != "protected_fleet":
+        if policy != "protected_fleet" or self.transport != "native":
             raise ValueError("DEPLOYMENT_PLAN")
         return NativeFleetExecutor(self.project_id, self.workspace, self.station_file,
                                    self.native, revision=self.revision, interlock=NativeInterlock(self.interlock))
+
+    def api(self):
+        return DeploymentAPI(self.project_id, self.store(), self.executor)
 
     def store(self):
         return StationStore(self.database, self.station_id)
@@ -82,23 +95,21 @@ class DispatchSession:
         self.commands = Queue()
 
     def run(self, notify, *, plan=None, operator=None, run_id=None, first=None, batch=None):
-        store = self.context.store()
+        api = self.context.api()
+        store = api.store
         if plan is None:
-            plan = store.plan(run_id)
-        if plan.project_id != self.context.project_id:
-            raise ValueError("DEPLOYMENT_PROJECT")
-        executor = self.context.executor(plan.policy)
-        with executor.scheduler(store).open() as scheduler:
+            plan = api.inspect_run(run_id)
+        with api.coordinator(plan) as scheduler:
             if run_id is None:
                 approval = self._approval(plan, store, operator)
                 if batch:
                     if batch.plan_digest != plan.digest or plan.policy != "independent":
                         raise ValueError("PRODUCTION_BINDING")
                     batch.register(self.context.workspace, plan.project_id, operator)
-                run_id = scheduler.submit(plan, approval, batch.id if batch else uuid4().hex).id
+                run_id = scheduler.submit(approval, batch.id if batch else uuid4().hex)
                 if batch:
                     batch.link(self.context.workspace, run_id)
-                scheduler.start(run_id)
+                scheduler.start()
             else:
                 if plan.policy == "independent":
                     recover_batch_link(self.context.workspace, store, plan, run_id)
@@ -142,14 +153,14 @@ class DispatchSession:
 
     def _command(self, scheduler, store, run_id, plan, command):
         if command.name == "pause_run":
-            scheduler.pause_run(run_id)
+            scheduler.pause()
         elif command.name == "pause_task":
-            scheduler.pause_task(run_id, command.task_id)
+            scheduler.pause(command.task_id)
         elif command.name == "cancel":
-            scheduler.cancel_task(run_id, command.task_id)
+            scheduler.cancel(command.task_id)
         elif command.name in {"continue", "resume_task"}:
             if command.task_id:
-                scheduler.resume_task(run_id, command.task_id, evidence=command.note or None)
+                scheduler.resume(command.task_id, evidence=command.note or None)
             mode = store.run(run_id).state
             if mode == RunState.PAUSED and command.name == "continue":
                 batch_paused = set()
@@ -162,11 +173,11 @@ class DispatchSession:
                         batch_paused.add(event.task_id)
                 for task_id in sorted(batch_paused):
                     if states[task_id] == TaskState.PAUSED:
-                        scheduler.resume_task(run_id, task_id)
+                        scheduler.resume(task_id)
             if mode in {RunState.CREATED, RunState.PAUSED, RunState.BLOCKED}:
-                scheduler.start(run_id)
+                scheduler.start()
         elif command.name == "renew":
-            store.renew_approval(run_id, self._approval(plan, store, command.note))
+            scheduler.renew(self._approval(plan, store, command.note))
         else:
             raise ValueError("DEPLOYMENT_COMMAND")
 

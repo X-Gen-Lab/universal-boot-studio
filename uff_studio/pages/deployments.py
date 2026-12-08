@@ -18,6 +18,8 @@ from ..runtime.dispatch import (
     CHANGING, RESUMABLE, RUNNING, UNSTARTED, Command, DispatchSession,
 )
 from ..widgets import Table
+from .recovery import RecoveryCenter
+from .create_deployment import CreateDeployment
 from .deployment_review import DeploymentReview, plan_review
 
 
@@ -50,7 +52,12 @@ class DeploymentsPage(QWidget):
         self.inspect = self.button("preview_deployment", self.preview_selected)
         self.start = self.button("approve_deployment", self.approve_selected, primary=True)
         self.plan_details = self.button("detail", self.show_details)
+        self.new_plan = self.button("create_deployment", self.create_deployment, primary=True)
+        self.catalog = ()
+        self.targets = ()
+        self.selection_epoch = 0
         layout.addWidget(self.station)
+        layout.addWidget(self.new_plan)
         self.row(layout, self.releases, self.inspect, self.start, self.plan_details)
         layout.addWidget(self.supersede)
 
@@ -84,9 +91,10 @@ class DeploymentsPage(QWidget):
         timeline_layout.setContentsMargins(6, 6, 6, 6)
         timeline_layout.addWidget(self.timeline_resource)
         timeline_layout.addWidget(self.scroll(self.timeline), 1)
+        self.recovery = RecoveryCenter(text, self.select_task)
         tabs = self.tabs = QTabWidget()
         for key, page in (("deployment_devices", self.devices), ("tasks_view", self.table), ("dag_view", self.scroll(self.graph)),
-                          ("resource_waits", self.resources), ("timeline", timeline_panel)):
+                          ("resource_waits", self.resources), ("timeline", timeline_panel), ("recovery_center", self.recovery)):
             index = tabs.addTab(page, "")
             bind(lambda caption, index=index: tabs.setTabText(index, caption), key)
         layout.addWidget(tabs, 1)
@@ -129,6 +137,38 @@ class DeploymentsPage(QWidget):
         index = widget.findData(current)
         widget.setCurrentIndex(index if index >= 0 else (0 if widget.count() else -1))
         widget.blockSignals(False)
+
+    def set_inputs(self, artifacts, targets):
+        inputs = tuple(artifacts), tuple(targets)
+        if inputs != (self.catalog, self.targets):
+            self.catalog, self.targets = inputs
+            self.clear_preview()
+
+    def create_deployment(self):
+        context = self.context
+        if not context:
+            return
+        chooser = CreateDeployment(self.text, self.targets, self.catalog, self.runs,
+                                   context.transport == "native", self)
+        if not chooser.exec() or self.context != context:
+            return
+        mode, selection, direct = chooser.values()
+        self.clear_preview()
+        if mode == "recover_run":
+            self.read(lambda _: DispatchSession.frame(context, selection), self.accept_frame)
+            return
+        epoch = self.selection_epoch
+        supersede = self.supersede.isChecked()
+        def compile_plan(_):
+            api = context.api()
+            if mode == "protected_fleet":
+                return api.create_plan(mode, selection, replace_held=supersede)
+            return api.create_plan("independent", selection, direct=direct)
+        def ready(plan):
+            if self.context == context and epoch == self.selection_epoch:
+                self.preview, self.frame = plan, None
+                self.translate()
+        self.launch(compile_plan, ready)
 
     def configure(self, context, artifacts):
         if context != self.context:
@@ -188,6 +228,7 @@ class DeploymentsPage(QWidget):
         self.releases.setCurrentIndex(self.releases.findData(digest))
 
     def clear_preview(self):
+        self.selection_epoch += 1
         if self.preview is not None:
             self.preview = None
         self.translate()
@@ -195,7 +236,7 @@ class DeploymentsPage(QWidget):
     def preview_selected(self):
         context, release, supersede = self.context, self.releases.currentData(), self.supersede.isChecked()
         if context and release:
-            self.launch(lambda _: context.executor().plan(release, replace_held=supersede), self.set_preview)
+            self.launch(lambda _: context.api().create_plan("protected_fleet", release, replace_held=supersede), self.set_preview)
 
     def set_preview(self, plan):
         if (self.context is None or plan.project_id != self.context.project_id
@@ -353,6 +394,7 @@ class DeploymentsPage(QWidget):
                     waits.append(dict(task_label=task.id, resource_id=blocker["resource_id"],
                                       owner=blocker["owner"], reason_code=blocker["reason"],
                                       wait_reason=self.text("wait_" + blocker["reason"])))
+        self.recovery.display(frame)
         self.table.sync(rows, itemgetter("id"))
         devices = []
         if plan:
@@ -407,7 +449,9 @@ class DeploymentsPage(QWidget):
         selected = self.table.chosen()
         state = selected["state"] if selected and frame else None
         expired = bool(frame and frame.expires_at <= time())
-        release_available = self.releases.currentData() is not None
+        self.new_plan.setEnabled(idle)
+        self.new_plan.setToolTip("" if idle else self.text("working" if self.busy else "station_qualification_required"))
+        release_available = self.releases.currentData() is not None and getattr(context, "transport", "native") == "native"
         self.inspect.setEnabled(bool(idle and release_available))
         self.start.setEnabled(bool(idle and self.preview))
         self.plan_details.setEnabled(self.plan is not None)
