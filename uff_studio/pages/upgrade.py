@@ -35,8 +35,10 @@ class UpgradePage(QWidget):
         layout.addWidget(self.direct)
         actions = QHBoxLayout()
         actions.addWidget(button("preflight", self.preflight))
-        actions.addWidget(button("start", lambda: self.review_update("start"), True))
-        actions.addWidget(button("resume_action", lambda: self.review_update("resume")))
+        start = button("start", lambda: self.review_update("start"), True)
+        resume = button("resume_action", lambda: self.review_update("resume"))
+        actions.addWidget(start)
+        actions.addWidget(resume)
         actions.addStretch()
         layout.addLayout(actions)
         self.bars = {}
@@ -50,7 +52,9 @@ class UpgradePage(QWidget):
         self.pause_btn.clicked.connect(self.operations.pause.set)
         actions = QHBoxLayout()
         actions.addWidget(self.pause_btn)
-        actions.addWidget(button("abort_action", lambda: self.run_update("abort")))
+        abort = button("abort_action", lambda: self.run_update("abort"))
+        actions.addWidget(abort)
+        self.write_buttons = (start, resume, abort)
         actions.addStretch()
         layout.addLayout(actions)
         layout.addStretch()
@@ -65,12 +69,23 @@ class UpgradePage(QWidget):
             (row["target"] + " · " + self.text(row["state"]) + " · " + job[:10], job)
             for job, row in self.pending_records.items()
         ])
+        self.update_pause()
         if old != self.selection():
             self.clear_preflight()
 
     def update_pause(self):
         worker = self.operations.active
         self.pause_btn.setEnabled(bool(worker and worker.request.can_pause))
+        station = self.services().station
+        reason = "STATION" if station is None else ""
+        if station:
+            try:
+                station.require_legacy_authority()
+            except Rejected as exc:
+                reason = str(exc)
+        for control in self.write_buttons:
+            control.setEnabled(not reason and worker is None)
+            control.setToolTip(self.text(reason) if reason else "")
 
     def progress(self, data):
         for key, bar in self.bars.items():

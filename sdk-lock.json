@@ -2,7 +2,7 @@
   "studio": "0.5.0rc1",
   "core": {
     "repository": "X-Gen-Lab/universal-boot",
-    "commit": "71bc1887bdc9477d83d8babf83623d8c84988692",
+    "commit": "b588e18903eca978e1d438ea93dd88b8b2bba709",
     "bearssl": "8ef7680081c61b486622f2d983c0d3d21e83caad"
   },
   "tools": {
@@ -16,11 +16,11 @@
   },
   "host": {
     "repository": "X-Gen-Lab/universal-boot-host",
-    "tag": "v1.0.0-rc.8",
-    "commit": "d2ecd3a69819d49a37289ad611784e900371f35d",
-    "wheel": "universal_boot_host-1.0.0rc8-py3-none-any.whl",
-    "sha256": "058f0fe76b333fa84c05874c5ab618bdd4031a778d6ee812bd6fb7da3f07305c",
-    "source_date_epoch": 1796746231,
-    "run_id": "48102769921"
+    "tag": "v1.0.0-rc.9",
+    "commit": "410327c75a242110b90e45535d2ac90ad797e214",
+    "wheel": "universal_boot_host-1.0.0rc9-py3-none-any.whl",
+    "sha256": "f35b5ef0c4f2a2a880e4619a55328c2d25336b3c061700721f4813951bcd2fcb",
+    "source_date_epoch": 1796746970,
+    "run_id": "48105202293"
   }
 }

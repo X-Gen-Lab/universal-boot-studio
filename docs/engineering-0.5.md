@@ -113,3 +113,14 @@ The independent execution path is admission → prepare → activate → reset/r
 | M5 | Single, batch, fleet and recover workflows, scoped commands, active runs and task/attempt trace | Automatic cutover of ambiguous historical jobs stays blocked |
 | M6 | Exclusive CAN resource model, shared power domains, site-provider interface, independent observation checks and two-PTY fleet test | H3–H7 require the corresponding hardware, independent feedback and station evidence |
 | M7 | Source-rebuilt SDKs, three offline bundles, JUnit archive and work orders | A signed native installer and production qualification are outside this software RC |
+
+The final Host lock adds identity checks on legacy single-device and fleet sessions. An explicit expected UID must match on the opened link. A physical station declaring qualification, power or safety resources requires managed write admission; users may still inspect observations and historic jobs. 旧设备入口也校验工位明确绑定的 UID。带供电或安全约束的工位须经托管入口准入。
+
+Station-aware assurance covers Studio and Host station commands. The raw transport CLI uses the operating system port directly; commissioning must assign that permission to the station authority. 工位准入适用于 Studio 和工位命令。裸协议工具直接持有端口，现场需按工位职责配置操作系统访问权限。
+
+### Review and reproducibility records
+
+- Core's optional UID query preserves the original C service ABI. The integrated regression runs the C debug, release and ASan presets, protocol consumer, ARM link and emulator checks. [Core UID change](https://github.com/X-Gen-Lab/universal-boot/pull/7)
+- The public signing API rejects the signing key, a hard link to it, and a byte-identical copy as firmware inputs. Tests preserve a pre-existing output on rejection. [Tools signer-input review](https://github.com/X-Gen-Lab/universal-boot-tools/pull/3)
+- The station-qualified executor checks the controller's evidence again after journaling and before release. The legacy write-session check reads the bound UID on the same open descriptor before yielding it. [Site-provider tests](https://github.com/X-Gen-Lab/universal-boot-host/pull/14) · [Legacy admission review](https://github.com/X-Gen-Lab/universal-boot-host/pull/15)
+- The release receipt ties each software qualification result to its source commit and platform. The installed wheel inventory and SHA-256 for each offline bundle are included. [Qualification workflow](../.github/workflows/test.yml) · [Release receipt builder](../scripts/release_receipt.py)
