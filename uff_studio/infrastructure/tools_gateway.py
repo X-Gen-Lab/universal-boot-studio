@@ -6,10 +6,12 @@ import tempfile
 
 from uff_host.api import Rejected
 
+from ..application.profiles import board_parameters
+from dataclasses import asdict
 from ..files import copy_atomic, write_atomic
 from uff_tools.api import (
     ImageRequest,
-    build_image,
+    build_traced_image,
     build_release,
     inspect_image,
     verify_image,
@@ -24,17 +26,31 @@ class ToolsGateway:
     def _policy(self):
         return self.host.require_station().policy
 
-    def build(self, source, key, request: ImageRequest, capacity):
+    def build(self, source, key, request: ImageRequest, capacity, *, board=None):
         if Path(key).resolve().is_relative_to(self.ws.catalog_root):
             raise Rejected("PRIVATE_LOCATION")
-        with tempfile.TemporaryDirectory(dir=self.ws.meta) as tmp:
-            out = Path(tmp) / (Path(source).stem + ".ufi")
-            build_image(source, out, key, request, capacity=capacity)
-            return self.ws.import_file(out)
+        if Path(source).resolve() == Path(key).resolve() or Path(source).samefile(key):
+            raise Rejected("PRIVATE_LOCATION")
+        digest = self.ws.import_source(source)
+        descriptor = {"digest": digest, "kind": Path(source).suffix.lower().lstrip(".")}
+        return self.build_source(descriptor, key, request, capacity, board=board)
 
-    def build_source(self, source, key, request, capacity):
-        with self.ws.source_snapshot(source["digest"], source["kind"]) as path:
-            return self.build(path, key, request, capacity)
+    def build_source(self, source, key, request, capacity, *, board=None):
+        if Path(key).resolve().is_relative_to(self.ws.catalog_root):
+            raise Rejected("PRIVATE_LOCATION")
+        if board:
+            expected = board_parameters(self.ws.engineering.document(board))
+            actual = {**asdict(request), "capacity": capacity}
+            if any(actual[k] != v for k, v in expected.items()):
+                raise Rejected("PROFILE_PARAMETERS")
+        with self.ws.source_snapshot(source["digest"], source["kind"]) as path, tempfile.TemporaryDirectory(
+                dir=self.ws.meta) as tmp:
+            out = Path(tmp) / (path.stem + ".ufi")
+            record = build_traced_image(path, out, key, request, capacity=capacity)
+            if record["source_digest"] != source["digest"]:
+                raise Rejected("DIGEST")
+            self.ws.engineering.record(record, board)
+            return self.ws.import_file(out)
 
     def firmware_details(self, digest, public=None):
         with self.ws.snapshot(digest) as path:
@@ -48,7 +64,7 @@ class ToolsGateway:
             with path.open("rb") as stream:
                 stream.seek(manifest["envelope_size"])
                 payload = stream.read(256)
-        return {"verification": verification, **manifest,
+        return {"verification": verification, **manifest, "build_records": self.ws.engineering.builds(digest),
                 "payload_preview": "\n".join(f"{i:08x}  {payload[i:i + 16].hex(' ')}"
                                              for i in range(0, len(payload), 16))}
 

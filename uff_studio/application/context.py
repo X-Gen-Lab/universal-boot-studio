@@ -89,6 +89,7 @@ class ProjectInventory:
     sources: list
     jobs: list
     pending: list
+    profiles: tuple = ()
 
     @classmethod
     def read(cls, workspace):
@@ -97,4 +98,4 @@ class ProjectInventory:
         records = [dict(row, job=row["id"], target=json.loads(row["plan"])["target"]) for row in workspace.jobs()]
         closed = {"success", "failed", "aborted", "rolled_back", "recovery"}
         return cls(workspace.artifacts(), workspace.sources(), records,
-                   [row for row in records if row["state"] not in closed])
+                   [row for row in records if row["state"] not in closed], tuple(workspace.engineering.profiles()))
