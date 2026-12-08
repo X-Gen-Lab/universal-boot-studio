@@ -225,6 +225,16 @@ def test_deployment_center_native_runs_reopens_and_exports(native, monkeypatch):
     page = window.deployments_page
     assert window.nav.currentRow() == window.pages.index("deployments")
     assert page.inspect.isEnabled()
+    # A late result from before a supersession permission change cannot be approved.
+    with monkeypatch.context() as edits:
+        pending = []
+        edits.setattr(page, "launch", lambda work, callback: pending.append((work, callback)))
+        page.preview_selected()
+        page.supersede.toggle()
+        work, callback = pending.pop()
+        callback(work(None))
+        assert page.preview is None and not page.start.isEnabled()
+        page.supersede.toggle()
     page.inspect.click()
     wait(app, window)
     plan = page.preview

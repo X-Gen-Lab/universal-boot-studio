@@ -172,6 +172,7 @@ class DeploymentsPage(QWidget):
 
     def configure(self, context, artifacts):
         if context != self.context:
+            self.selection_epoch += 1
             self.context, self.preview, self.frame = context, None, None
             self.runs = ()
         if artifacts != self.artifacts:
@@ -236,7 +237,12 @@ class DeploymentsPage(QWidget):
     def preview_selected(self):
         context, release, supersede = self.context, self.releases.currentData(), self.supersede.isChecked()
         if context and release:
-            self.launch(lambda _: context.api().create_plan("protected_fleet", release, replace_held=supersede), self.set_preview)
+            epoch = self.selection_epoch
+            def received(plan):
+                if self.context == context and self.selection_epoch == epoch:
+                    self.set_preview(plan)
+            self.launch(lambda _: context.api().create_plan("protected_fleet", release, replace_held=supersede),
+                        received)
 
     def set_preview(self, plan):
         if (self.context is None or plan.project_id != self.context.project_id
